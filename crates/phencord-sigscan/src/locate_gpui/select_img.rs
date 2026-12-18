@@ -167,6 +167,18 @@ pub(super) fn locate_select_helpers(
         let mut selected_fn_va = None;
         let mut on_change_off = None;
         let mut on_change_pos = None;
+        let new_byte_offsets: Vec<usize> = func_decode::decode_func_at(img, select_new_va)
+            .iter()
+            .filter_map(|s| match s.op {
+                StepOp::Store {
+                    base,
+                    offset,
+                    size: 1,
+                    ..
+                } if !func_decode::is_stack_reg(img.arch, base) => Some(offset as usize),
+                _ => None,
+            })
+            .collect();
 
         for (idx, &callee) in calls.iter().enumerate() {
             if callee == select_new_va {
@@ -192,20 +204,10 @@ pub(super) fn locate_select_helpers(
                     continue;
                 }
             }
-            if selected_off.is_none() && callee.abs_diff(select_new_va) <= 0x400 {
-                if let Some(off) = csteps.iter().find_map(|s| match s.op {
-                    StepOp::Store {
-                        base,
-                        offset,
-                        size: 1,
-                        ..
-                    } if !func_decode::is_stack_reg(img.arch, base)
-                        && (0x200..=0x380).contains(&offset) =>
-                    {
-                        Some(offset as usize)
-                    }
-                    _ => None,
-                }) {
+            if selected_off.is_none() {
+                if let Some(off) =
+                    decode_selected_off(img, callee, select_new_va, &new_byte_offsets)
+                {
                     selected_off = Some(off);
                     selected_fn_va = Some(callee);
                     continue;
@@ -313,6 +315,31 @@ pub(super) fn locate_select_helpers(
     (None, None, false, None, None, None, None, None)
 }
 
+fn decode_selected_off(
+    img: &BinaryImage<'_>,
+    callee: u64,
+    select_new_va: u64,
+    new_byte_offsets: &[usize],
+) -> Option<usize> {
+    let near = callee.abs_diff(select_new_va) <= 0x400;
+    func_decode::decode_func_at(img, callee)
+        .iter()
+        .find_map(|s| match s.op {
+            StepOp::Store {
+                base,
+                offset,
+                size: 1,
+                ..
+            } if !func_decode::is_stack_reg(img.arch, base)
+                && (0x200..=0x380).contains(&offset)
+                && (near || new_byte_offsets.contains(&(offset as usize))) =>
+            {
+                Some(offset as usize)
+            }
+            _ => None,
+        })
+}
+
 /// Decodes `Select.options: Vec<SelectOption>` offset (`0x1f8` in `2.0.101081`, `0x200` in
 /// `2.0.101686`) from `Select::new` by finding its first empty-`Vec` dangling pointer store
 /// (`[self + off + 8] = 8` with `off` in `0x1d0..=0x230`).
@@ -378,3 +405,6 @@ fn locate_select_options_vec_near(img: &BinaryImage<'_>, ph_va: u64) -> Option<u
     }
     None
 }
+
+#[cfg(test)]
+mod tests;

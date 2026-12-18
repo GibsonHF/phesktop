@@ -134,3 +134,59 @@ fn avatar_zoom_is_linux_x64_only() {
     img.arch = Arch::Arm64;
     assert_eq!(locate_avatar_zoom(&img), None);
 }
+
+fn immediate_slider_code() -> Vec<u8> {
+    let mut code = vec![0x48, 0xb8, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
+    code.extend_from_slice(&[0x48, 0x89, 0x84, 0x24, 0x30, 0x01, 0x00, 0x00]);
+    code.extend_from_slice(&[0xc7, 0x84, 0x24, 0x38, 0x01, 0x00, 0x00, 0xcd, 0xcc, 0xcc, 0x3c]);
+    code.push(0xc3);
+    code
+}
+
+fn immediate_text(slider: &[u8]) -> Vec<u8> {
+    let mut code = text(&[CLAMP_AT]);
+    code[SLIDER_AT..SLIDER_AT + 0x20].fill(0xcc);
+    code[SLIDER_AT..SLIDER_AT + slider.len()].copy_from_slice(slider);
+    code
+}
+
+#[test]
+fn avatar_zoom_slider_may_be_a_packed_range_immediate() {
+    let code = immediate_text(&immediate_slider_code());
+    let rodata = constants(1.0, 2.0);
+    let sigs = locate_avatar_zoom(&image(&code, &rodata)).expect("both sites");
+    assert!(sigs.slider_max_is_immediate);
+    assert_eq!(
+        sigs.slider_max,
+        FloatLoadSite {
+            disp_rva: TEXT_VA + 6,
+            orig_disp: 0x4000_0000,
+        }
+    );
+    assert!(!locate_avatar_zoom(&image(&text(&[CLAMP_AT]), &rodata))
+        .expect("both sites")
+        .slider_max_is_immediate);
+}
+
+#[test]
+fn avatar_zoom_packed_range_needs_the_step_and_a_single_site() {
+    let rodata = constants(1.0, 2.0);
+    let mut no_step = immediate_slider_code();
+    no_step[25] = 0x00;
+    assert_eq!(
+        locate_avatar_zoom(&image(&immediate_text(&no_step), &rodata)),
+        None
+    );
+
+    let mut twice = immediate_text(&immediate_slider_code());
+    let copy = immediate_slider_code();
+    twice[0x90..0x90 + copy.len()].copy_from_slice(&copy);
+    assert_eq!(locate_avatar_zoom(&image(&twice, &rodata)), None);
+
+    let mut narrow = immediate_slider_code();
+    narrow[0] = 0x40;
+    assert_eq!(
+        locate_avatar_zoom(&image(&immediate_text(&narrow), &rodata)),
+        None
+    );
+}

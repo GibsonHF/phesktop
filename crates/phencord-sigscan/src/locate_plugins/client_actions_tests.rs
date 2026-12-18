@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use super::client_actions::{ClientActionAnchors, ClientActionSigs};
+use super::client_actions::{takes_only_app, ClientActionAnchors, ClientActionSigs};
 use crate::image::{Arch, BinaryFormat, BinaryImage, PointerMode, Section};
 use crate::locate::find_code_refs;
 
@@ -324,4 +324,31 @@ fn streamer_setter_is_told_apart_by_its_calls_and_not_by_its_position() {
             "{arch:?}"
         );
     }
+}
+
+#[cfg(any(target_arch = "x86_64", feature = "all-targets"))]
+#[test]
+fn elf_voice_tick_must_take_the_app_alone() {
+    let takes_app = |code: &[u8]| {
+        let img = BinaryImage {
+            format: BinaryFormat::Elf,
+            arch: Arch::X64,
+            base_va: 0,
+            slide: 0,
+            text: Section {
+                name: ".text".to_owned(),
+                va: TEXT_VA,
+                bytes: code,
+                executable: true,
+            },
+            rodata: Vec::new(),
+            data: Vec::new(),
+            function_starts: vec![TEXT_VA],
+            pointer_mode: PointerMode::Direct,
+            relocs: Vec::new(),
+        };
+        takes_only_app(&img, (TEXT_VA, TEXT_VA + code.len() as u64))
+    };
+    assert!(takes_app(&[0x53, 0x48, 0x89, 0xfb, 0xe8, 0, 0, 0, 0, 0x48, 0x89, 0xf0, 0xc3]));
+    assert!(!takes_app(&[0x53, 0x49, 0x89, 0xce, 0x49, 0x89, 0xf7, 0x48, 0x89, 0xfb, 0xc3]));
 }

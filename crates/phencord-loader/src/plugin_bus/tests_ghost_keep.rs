@@ -1,16 +1,21 @@
+use std::sync::atomic::Ordering;
 use std::sync::{MutexGuard, PoisonError};
 
 use phencord_hook::x64::MidContext;
 
 use super::{
     clear, ghost_alive_hook, ghost_animate_gate_hook, keep, know, replace, unkeep,
-    ROW_MESSAGE_ID_OFFSET,
+    ROW_ID_OFFSET,
 };
 
+const ROW_MESSAGE_ID_OFFSET: usize = 0x808;
+
 fn lock() -> MutexGuard<'static, ()> {
-    crate::plugins::api::THEME_TEST_LOCK
+    let guard = crate::plugins::api::THEME_TEST_LOCK
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .unwrap_or_else(PoisonError::into_inner);
+    ROW_ID_OFFSET.store(ROW_MESSAGE_ID_OFFSET, Ordering::Release);
+    guard
 }
 
 struct FakeRow(Vec<u64>);
@@ -90,6 +95,20 @@ fn unkept_ghosts_keep_their_timestamp() {
     ghost_alive_hook(&mut ctx);
 
     assert_eq!((ghost[0], ghost[1]), (100, 7));
+    clear();
+}
+
+#[test]
+fn rows_are_not_read_before_the_id_offset_is_located() {
+    let _guard = lock();
+    let row = FakeRow::with_id(77);
+    let mut ghost = ghost_of(&row);
+    keep(77);
+    ROW_ID_OFFSET.store(0, Ordering::Release);
+    let mut ctx = context(&mut ghost, 5000, 42);
+    ghost_alive_hook(&mut ctx);
+    assert_eq!((ghost[0], ghost[1]), (100, 7));
+    ROW_ID_OFFSET.store(ROW_MESSAGE_ID_OFFSET, Ordering::Release);
     clear();
 }
 

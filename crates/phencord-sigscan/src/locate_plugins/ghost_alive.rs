@@ -15,6 +15,9 @@ const ANIMATE_GATE: [u8; 28] = [
     0x00, 0x75, 0x11, 0x48, 0x8b, 0x48, 0x60, 0x48, 0xc1, 0xe1, 0x04, 0x4c, 0x8d,
 ];
 const CALL_REL32: u8 = 0xe8;
+const ROW_ID_HEAD: [u8; 8] = [0x49, 0x8b, 0x44, 0x1e, 0x10, 0x48, 0x8b, 0x80];
+const ROW_ID_TAIL: [u8; 8] = [0xc6, 0x44, 0x24, 0x18, 0x18, 0x48, 0x8d, 0x0d];
+const ROW_ID_DISP_LEN: usize = 4;
 
 pub(super) fn locate_ghost_alive(img: &BinaryImage<'_>) -> Option<u64> {
     if img.arch != Arch::X64 || img.format != BinaryFormat::Elf {
@@ -41,6 +44,21 @@ pub(super) fn locate_ghost_alive(img: &BinaryImage<'_>) -> Option<u64> {
         return None;
     }
     candidates.first().map(|&va| img.va_to_rva(va))
+}
+
+pub(super) fn locate_ghost_row_id_off(img: &BinaryImage<'_>) -> Option<u32> {
+    if img.arch != Arch::X64 || img.format != BinaryFormat::Elf {
+        return None;
+    }
+    let mut hits = memchr::memmem::find_iter(img.text.bytes, &ROW_ID_HEAD).filter_map(|off| {
+        let disp_at = off + ROW_ID_HEAD.len();
+        let tail_at = disp_at + ROW_ID_DISP_LEN;
+        let tail = img.text.bytes.get(tail_at..tail_at + ROW_ID_TAIL.len())?;
+        let disp = img.text.bytes.get(disp_at..tail_at)?;
+        (tail == ROW_ID_TAIL).then(|| u32::from_le_bytes(disp.try_into().unwrap()))
+    });
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first)
 }
 
 pub(super) fn ghost_update_function(

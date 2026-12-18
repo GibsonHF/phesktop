@@ -20,8 +20,6 @@ use super::retry::SyncOutcome;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) const GHOST_ROW_OFFSET: usize = 0x10;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-const ROW_MESSAGE_ID_OFFSET: usize = 0x7f0;
-#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const GHOST_NANOS_OFFSET: usize = 8;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 const MIN_HOST_ADDR: usize = 0x10000;
@@ -72,6 +70,8 @@ static KNOWING: AtomicBool = AtomicBool::new(false);
 static GRACE: Mutex<GraceTable> = Mutex::new(GraceTable::new());
 static WANTED: AtomicBool = AtomicBool::new(false);
 
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) static ROW_ID_OFFSET: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 static ATTACHED: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
@@ -160,6 +160,11 @@ fn is_within_grace(id: u64, secs: u64, nanos: u32) -> bool {
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) fn row_id_offset() -> Option<usize> {
+    Some(ROW_ID_OFFSET.load(Ordering::Acquire)).filter(|&offset| offset != 0)
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) unsafe fn read_word(addr: usize) -> Option<usize> {
     if addr < MIN_HOST_ADDR || !addr.is_multiple_of(align_of::<usize>()) {
         return None;
@@ -172,8 +177,8 @@ pub(super) unsafe fn read_word(addr: usize) -> Option<usize> {
 pub(super) unsafe fn ghost_message_id(ghost: usize) -> Option<u64> {
     // SAFETY: `ghost` is the first argument of the host's ghost-alive predicate, a live 0x30-byte record.
     let row = unsafe { read_word(ghost.checked_add(GHOST_ROW_OFFSET)?)? };
-    // SAFETY: `row` is the `ArcInner` of the host's message row, which is larger than `ROW_MESSAGE_ID_OFFSET`.
-    let id = unsafe { read_word(row.checked_add(ROW_MESSAGE_ID_OFFSET)?)? };
+    // SAFETY: `row` is the `ArcInner` of the host's message row, which is larger than the located id offset.
+    let id = unsafe { read_word(row.checked_add(row_id_offset()?)?)? };
     Some(id as u64)
 }
 
@@ -288,6 +293,10 @@ pub(super) unsafe fn sync_ghost_hook(
     if !WANTED.load(Ordering::Acquire) {
         return;
     }
+    let Some(row_id_off) = ph.ghost_row_id_off else {
+        return;
+    };
+    ROW_ID_OFFSET.store(row_id_off as usize, Ordering::Release);
     // SAFETY: both RVAs are verified ghost sites whose displaced instructions the hooks replace.
     unsafe {
         attach_ghost_site(base_live, ph.ghost_alive_rva, ghost_alive_hook, &ATTACHED, outcome);

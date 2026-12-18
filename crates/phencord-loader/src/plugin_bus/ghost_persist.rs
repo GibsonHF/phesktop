@@ -8,6 +8,7 @@ use phencord_sigscan::PluginHookSigs;
 
 use super::ghost_keep::{
     attach_ghost_site, ghost_message_id, ghost_vec, has_kept_ids, is_kept, read_word, restamp,
+    row_id_offset,
     GHOST_ROW_OFFSET, GHOST_STRIDE, MAX_SCANNED_GHOSTS, STATE_GHOSTS_LEN_OFFSET,
     STATE_GHOSTS_PTR_OFFSET,
 };
@@ -17,7 +18,6 @@ const GHOST_WORDS: usize = GHOST_STRIDE / size_of::<u64>();
 const GHOST_RC_WORD: usize = 3;
 const GHOST_ANCHOR_WORD: usize = 4;
 const STATE_GHOSTS_CAP_OFFSET: usize = 0x50;
-const ROW_MESSAGE_ID_OFFSET: usize = 0x7f0;
 const FRAME_ROWS_LEN_OFFSET: usize = 0x30;
 const FRAME_ROWS_PTR_OFFSET: usize = 0x38;
 const FRAME_NOW_SECS_OFFSET: usize = 0x100;
@@ -117,7 +117,7 @@ unsafe fn frame_row_ids(frame: usize) -> Option<HashSet<u64>> {
         // SAFETY: `index < len`, so the slot lies inside the rows slice; each row is a live `Arc`.
         let id = unsafe {
             let row = read_word(rows + index * size_of::<usize>())?;
-            read_word(row.checked_add(ROW_MESSAGE_ID_OFFSET)?)?
+            read_word(row.checked_add(row_id_offset()?)?)?
         };
         ids.insert(id as u64);
     }

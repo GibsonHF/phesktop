@@ -9,6 +9,10 @@ const CLAMP_LOWER_TAIL: [u8; 8] = [0xf3, 0x0f, 0x5f, 0xc8, 0xf3, 0x0f, 0x10, 0x2
 const CLAMP_UPPER_TAIL: [u8; 9] = [0xf3, 0x0f, 0x5d, 0xe1, 0xf3, 0x0f, 0x10, 0x57, 0x08];
 const MIN_ZOOM: f32 = 1.0;
 const DEFAULT_MAX_ZOOM: f32 = 2.0;
+const SLIDER_RANGE_IMM: [u8; 8] = [0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
+const SLIDER_STEP_STORE: [u8; 4] = [0xcd, 0xcc, 0xcc, 0x3c];
+const SLIDER_MAX_IMM_OFFSET: usize = 4;
+const SLIDER_STEP_WINDOW: usize = 0x100;
 const INSN_LEN: usize = 8;
 const DISP_OFFSET: usize = 4;
 
@@ -22,15 +26,43 @@ pub struct FloatLoadSite {
 pub struct AvatarZoomSigs {
     pub slider_max: FloatLoadSite,
     pub clamp_max: FloatLoadSite,
+    #[serde(default)]
+    pub slider_max_is_immediate: bool,
 }
 
 pub(super) fn locate_avatar_zoom(img: &BinaryImage<'_>) -> Option<AvatarZoomSigs> {
     if img.arch != Arch::X64 || img.format != BinaryFormat::Elf {
         return None;
     }
+    let (slider_max, slider_max_is_immediate) = match locate_slider_max(img) {
+        Some(site) => (site, false),
+        None => (locate_slider_range_immediate(img)?, true),
+    };
     Some(AvatarZoomSigs {
-        slider_max: locate_slider_max(img)?,
+        slider_max,
         clamp_max: locate_clamp_max(img)?,
+        slider_max_is_immediate,
+    })
+}
+
+fn locate_slider_range_immediate(img: &BinaryImage<'_>) -> Option<FloatLoadSite> {
+    let bytes = img.text.bytes;
+    let mut sites = memchr::memmem::find_iter(bytes, &SLIDER_RANGE_IMM).filter_map(|off| {
+        let movabs = bytes.get(off.checked_sub(2)?..off)?;
+        let rex_w = matches!(movabs[0], 0x48 | 0x49) && (0xb8..=0xbf).contains(&movabs[1]);
+        let after = bytes.get(off + SLIDER_RANGE_IMM.len()..)?;
+        let window = &after[..after.len().min(SLIDER_STEP_WINDOW)];
+        (rex_w && memchr::memmem::find(window, &SLIDER_STEP_STORE).is_some())
+            .then_some(off + SLIDER_MAX_IMM_OFFSET)
+    });
+    let off = sites.next()?;
+    if sites.next().is_some() {
+        return None;
+    }
+    let bits = i32::from_le_bytes(bytes.get(off..off + 4)?.try_into().ok()?);
+    Some(FloatLoadSite {
+        disp_rva: img.va_to_rva(img.text.va + off as u64),
+        orig_disp: bits,
     })
 }
 

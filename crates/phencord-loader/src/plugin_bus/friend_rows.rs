@@ -22,8 +22,7 @@ use super::ghost_keep::read_word;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use super::retry::SyncOutcome;
 
-const VIEW_ROWS_PTR_OFFSET: usize = 0x378;
-const VIEW_ROWS_LEN_OFFSET: usize = 0x380;
+const VIEW_ROWS_LEN_DELTA: usize = 8;
 const ROW_SIZE: usize = 0x70;
 const ROW_TAG_OFFSET: usize = 0;
 const ROW_HEADER_KEY_OFFSET: usize = 0x18;
@@ -41,6 +40,8 @@ static REQUESTS: Mutex<Option<Instant>> = Mutex::new(None);
 static SINCE: Mutex<Option<HashMap<u64, (u8, i64)>>> = Mutex::new(None);
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 static ATTACHED: AtomicUsize = AtomicUsize::new(0);
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+static VIEW_ROWS_OFFSET: AtomicUsize = AtomicUsize::new(0);
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 static REORDER_LOGGED: AtomicBool = AtomicBool::new(false);
 
@@ -155,11 +156,15 @@ const USER_ADDR_LIMIT: usize = 1 << 47;
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 unsafe fn rows_vec(view: usize) -> Option<(usize, usize)> {
+    let ptr_offset = VIEW_ROWS_OFFSET.load(Ordering::Acquire);
+    if ptr_offset == 0 {
+        return None;
+    }
     // SAFETY: `view` is the friends view the hooked row renderer received in `rsi`.
     let (ptr, len) = unsafe {
         (
-            read_word(view.checked_add(VIEW_ROWS_PTR_OFFSET)?)?,
-            read_word(view.checked_add(VIEW_ROWS_LEN_OFFSET)?)?,
+            read_word(view.checked_add(ptr_offset)?)?,
+            read_word(view.checked_add(ptr_offset + VIEW_ROWS_LEN_DELTA)?)?,
         )
     };
     let bytes = len.checked_mul(ROW_SIZE)?;
@@ -255,12 +260,13 @@ pub(super) unsafe fn sync_friend_rows_hook(
     ph: &PluginHookSigs,
     outcome: &mut SyncOutcome,
 ) {
-    let Some(rva) = ph.friend_rows_rva else {
+    let (Some(rva), Some(vec_off)) = (ph.friend_rows_rva, ph.friend_rows_vec_off) else {
         return;
     };
     if !WANTED.load(Ordering::Acquire) || ATTACHED.load(Ordering::Acquire) != 0 {
         return;
     }
+    VIEW_ROWS_OFFSET.store(vec_off as usize, Ordering::Release);
     let addr = base_live.wrapping_add(rva as usize);
     // SAFETY: `friend_rows_rva` is the verified row fetch of the friends list renderer.
     match unsafe { InlineHook::attach_mid_into(addr, friend_rows_hook, &ATTACHED) } {

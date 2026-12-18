@@ -79,6 +79,7 @@ fn sample_action_sigs_full() -> ActionSigs {
             guild_get_takes_state_and_id: false,
             read_lock_takes_client: false,
             guild_bucket_stride: Some(0x3c0),
+            channel_map_entries_off: Some(8),
             current_user_off: Some(0x1450),
             users_off: Some(0x1a90),
             channels_off: Some(0x1ad0),
@@ -96,6 +97,8 @@ fn sample_action_sigs_full() -> ActionSigs {
             mark_guilds_read_spawn_rva: Some(0x960),
             mark_guilds_read_detach_rva: Some(0x964),
             mark_guilds_read_fut_size: Some(0x48),
+            mark_guilds_read_wrap_rva: None,
+            mark_guilds_read_inner_size: None,
             pick_status_rva: Some(0x968),
             status_label_rva: Some(0x96c),
         },
@@ -155,6 +158,7 @@ pub(super) fn sample_scan_report_full() -> ScanReport {
             ui_tap: Some(UiTapSigs {
                 div_layout_rva: 0x360,
                 text_model_rva: Some(0x370),
+                text_model_runs_off: Some(0xd8),
                 alloc_rva: 0x380,
                 dealloc_rva: 0x390,
                 element_id_off: 0x10,
@@ -202,6 +206,7 @@ pub(super) fn sample_scan_report_full() -> ScanReport {
             avatar_zoom: Some(AvatarZoomSigs {
                 slider_max: FloatLoadSite { disp_rva: 0x5d4, orig_disp: 0x100 },
                 clamp_max: FloatLoadSite { disp_rva: 0x5e4, orig_disp: 0x100 },
+                slider_max_is_immediate: false,
             }),
             translate_i18n_rva: Some(0x570),
             loading_quote_branch_patch: Some(patch.clone()),

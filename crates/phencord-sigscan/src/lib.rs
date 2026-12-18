@@ -40,7 +40,8 @@ pub use locate_fakenitro::FakeNitroSigs;
 pub use locate_gpui::{GpuiSigs, StyleOffsets, UiTapSigs};
 pub use locate_menus::MenuSigs;
 pub use locate_plugins::{
-    AvatarZoomSigs, BetterFolderSigs, ClientActionSigs, CodePatch, ComposerHookSigs, FloatLoadSite,
-    HiddenChannelSigs, MessageGateSigs, PluginHookSigs, PresenceLoopSigs, GATEWAY_EVENT_CLIENT_SLOT,
+    AvatarZoomSigs, BetterFolderSigs, ClientActionSigs, CodePatch, ComposerHookSigs, EventReg,
+    FloatLoadSite, GatewayEventLayout, HiddenChannelSigs, MessageGateSigs, PluginHookSigs,
+    PresenceLoopSigs,
 };
 pub use locate_settings::{SettingsIcons, SettingsSigs, VisibilityGuardSig};

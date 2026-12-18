@@ -105,6 +105,35 @@ pub(crate) fn mark_channel_read(channel_id: u64) -> bool {
     }))
 }
 
+/// Builds the `mark_guilds_read` future: the inner `{ Vec<u64> {cap, ptr, len}, Arc<Client> clone at
+/// +0x18, state 0 }`, wrapped by Discord's own guard constructor when the build has one.
+///
+/// # Safety
+/// `wrap`, when set, must be the scanned `W(out, &Arc<Client> slot, &inner)`; `client_slot` must be
+/// the live `Arc<Client>` slot.
+pub(super) unsafe fn build_guilds_future(
+    fut_size: usize,
+    wrap: Option<(usize, usize)>,
+    client_slot: usize,
+    (vec_ptr, vec_len): (u64, u64),
+    cloned_arc: u64,
+) -> Vec<u64> {
+    let inner_size = wrap.map_or(fut_size, |(_, inner)| inner);
+    let mut inner = vec![0u64; inner_size.div_ceil(8)];
+    inner[0] = vec_len;
+    inner[1] = vec_ptr;
+    inner[2] = vec_len;
+    inner[3] = cloned_arc;
+    let Some((wrap_fn, _)) = wrap else {
+        return inner;
+    };
+    let mut outer = vec![0u64; fut_size.div_ceil(8)];
+    // SAFETY: caller guarantees `wrap_fn` and `client_slot`; `outer` is `fut_size` bytes, the exact
+    // size the wrapper fills, and `inner` outlives the call (the wrapper copies it).
+    unsafe { abi::call_sret_2(wrap_fn, outer.as_mut_ptr().cast(), client_slot, inner.as_ptr() as usize) };
+    outer
+}
+
 /// Marks one or more guilds as read through Discord's native ack-bulk op. Returns `true` iff queued.
 pub(crate) fn mark_guilds_read(ids: &[u64]) -> bool {
     let valid: Vec<u64> = ids.iter().copied().filter(|&id| id != 0).collect();
@@ -172,12 +201,13 @@ pub(crate) fn mark_guilds_read(ids: &[u64]) -> bool {
                 std::ptr::copy_nonoverlapping(valid.as_ptr().cast::<u8>(), vec_ptr, vec_bytes);
 
                 let (key0, key1) = abi::call_ret2_1(key_fn, shared);
-                // Future layout: +0x00 Vec<u64>{cap, ptr, len}, +0x18 Arc<Client> clone, state = 0.
-                let mut fut = vec![0u64; fut_size.div_ceil(8)];
-                fut[0] = valid.len() as u64;
-                fut[1] = vec_ptr as u64;
-                fut[2] = valid.len() as u64;
-                fut[3] = cloned_arc as u64;
+                let fut = build_guilds_future(
+                    fut_size,
+                    cur_st.mark_guilds_read_wrap.zip(cur_st.mark_guilds_read_inner_size),
+                    shared + SHARED_CLIENT_SLOT_OFF,
+                    (vec_ptr as u64, valid.len() as u64),
+                    cloned_arc as u64,
+                );
                 let mut task = OutBuf::<0x90>::new();
                 abi::call_sret_5(
                     spawn_fn,

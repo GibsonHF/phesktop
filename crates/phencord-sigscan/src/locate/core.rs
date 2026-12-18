@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use crate::func_decode::{self, Step, StepOp};
-use crate::image::BinaryImage;
+use crate::image::{Arch, BinaryFormat, BinaryImage};
 
 use super::{
     find_access_gate_slots, find_code_refs, fn_returns_loaded_u32, AccessGateSigs, GatewaySigs,
@@ -46,6 +46,9 @@ pub fn locate_access_gate(img: &BinaryImage<'_>) -> Result<AccessGateSigs, Strin
     let mut struct_funcs = BTreeSet::new();
     for r in refs {
         if let Some(range) = img.find_function(r.insn_va) {
+            if !defaults_to_two(img, range.start, range.end) {
+                continue;
+            }
             let rva = img.va_to_rva(range.start);
             if direct_slots.contains(&r.target_va) {
                 direct_funcs.insert(rva);
@@ -70,6 +73,17 @@ pub fn locate_access_gate(img: &BinaryImage<'_>) -> Result<AccessGateSigs, Strin
         evaluator_rvas: funcs.into_iter().collect(),
         matched_experiments: matched,
     })
+}
+
+pub(super) fn defaults_to_two(img: &BinaryImage<'_>, start: u64, end: u64) -> bool {
+    if img.arch != Arch::X64 || img.format != BinaryFormat::Elf {
+        return true;
+    }
+    func_decode::decode_func(img, start, end)
+        .iter()
+        .take(12)
+        .take_while(|s| !matches!(s.op, StepOp::Call { .. }))
+        .any(|s| matches!(s.op, StepOp::MovImm { value: 2, .. }))
 }
 
 /// Locates `ManaTheme` global accessors and `SemanticColors::get` / `get_mut`.
@@ -423,5 +437,32 @@ mod tests {
         .flat_map(|insn| insn.to_le_bytes())
         .collect();
         assert_eq!(table_bytes(Arch::Arm64, &arm64), 0xbb8);
+    }
+
+    #[test]
+    fn access_gate_evaluator_must_default_to_two_before_calling_anything() {
+        let defaults = |code: &[u8]| {
+            let img = BinaryImage {
+                format: BinaryFormat::Elf,
+                arch: Arch::X64,
+                base_va: 0,
+                slide: 0,
+                text: Section {
+                    name: ".text".to_owned(),
+                    va: 0x1000,
+                    bytes: code,
+                    executable: true,
+                },
+                rodata: Vec::new(),
+                data: Vec::new(),
+                function_starts: vec![0x1000],
+                pointer_mode: PointerMode::Direct,
+                relocs: Vec::new(),
+            };
+            defaults_to_two(&img, 0x1000, 0x1000 + code.len() as u64)
+        };
+        assert!(defaults(&[0x53, 0xb3, 0x02, 0xc3]));
+        assert!(!defaults(&[0x53, 0xe8, 0, 0, 0, 0, 0xb3, 0x02, 0xc3]));
+        assert!(!defaults(&[0x53, 0xb3, 0xff, 0xc3]));
     }
 }

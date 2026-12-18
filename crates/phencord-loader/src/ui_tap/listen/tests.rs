@@ -20,6 +20,7 @@ fn test_syms() -> TapSyms {
     TapSyms {
         div_layout: 0,
         text_model: None,
+        text_runs_off: 0xd8,
         div_interactivity: dummy_inter,
         element_id_off: 0x390,
         style_off: 0x410,

@@ -128,7 +128,7 @@ impl ClientActionAnchors {
             afk_disconnect_rva: rva(sole(&self.afk_disconnect)),
             remote_volume_rva: rva(locate_remote_volume(img, &funcs(&self.remote_media))),
             select_channel_rva: rva(locate_select_channel(img, &funcs(&self.nav_core_src))),
-            voice_tick_rva: rva(sole(&self.voice_sounds)),
+            voice_tick_rva: rva(sole(&self.voice_sounds).filter(|&f| takes_only_app(img, f))),
             streamer_set_rva: rva(streamer_set),
             streamer_get_rva: rva(streamer_get),
         }
@@ -139,6 +139,17 @@ fn only<T>(items: impl IntoIterator<Item = T>) -> Option<T> {
     let mut items = items.into_iter();
     let first = items.next()?;
     items.next().is_none().then_some(first)
+}
+
+pub(super) fn takes_only_app(img: &BinaryImage<'_>, f: Func) -> bool {
+    if img.arch != Arch::X64 || img.format != BinaryFormat::Elf {
+        return true;
+    }
+    !func_decode::decode_func(img, f.0, f.1)
+        .iter()
+        .take_while(|s| !matches!(s.op, StepOp::Call { .. }))
+        .take(16)
+        .any(|s| matches!(s.op, StepOp::MovReg { rm: 1 | 2 | 6, .. }))
 }
 
 fn size(f: Func) -> u64 {

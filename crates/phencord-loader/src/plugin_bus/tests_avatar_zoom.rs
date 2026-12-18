@@ -4,7 +4,7 @@ use std::sync::{MutexGuard, PoisonError};
 use phencord_hook::memory::TrampolinePage;
 use phencord_sigscan::{AvatarZoomSigs, FloatLoadSite, PluginHookSigs};
 
-use super::{disp_to, set_wanted, sync_avatar_zoom, CELL, WANTED};
+use super::{disp_to, set_wanted, sync_avatar_zoom, CELL, WANTED, WRITTEN_SLIDER_BITS};
 use crate::plugin_bus::retry::SyncOutcome;
 
 const CLAMP_AT: usize = 0x00;
@@ -38,6 +38,7 @@ impl FakeText {
             .unwrap_or_else(PoisonError::into_inner);
         WANTED.store(false, Ordering::Release);
         CELL.store(0, Ordering::Release);
+        WRITTEN_SLIDER_BITS.store(0, Ordering::Release);
         let page = TrampolinePage::from_builder_near(CELL.as_ptr() as usize, 0x100, |va| {
             let mut code = vec![0xcc; 0x100];
             let clamp = insn([0xf3, 0x0f, 0x10, 0x25], va + CLAMP_AT, va + CONST_AT);
@@ -52,6 +53,7 @@ impl FakeText {
             avatar_zoom: Some(AvatarZoomSigs {
                 slider_max: site(SLIDER_AT),
                 clamp_max: site(CLAMP_AT),
+                slider_max_is_immediate: false,
             }),
             ..PluginHookSigs::default()
         };
@@ -60,6 +62,26 @@ impl FakeText {
             sigs,
             _guard: guard,
         }
+    }
+
+    fn into_immediate_slider(mut self) -> Self {
+        let movabs = [0x48, 0xb8, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40];
+        // SAFETY: the fake text page is mapped and `patch_bytes` handles its protection.
+        unsafe { phencord_hook::patch_bytes(self.base() + SLIDER_AT, &movabs) }
+            .expect("write movabs");
+        if let Some(zoom) = self.sigs.avatar_zoom.as_mut() {
+            zoom.slider_max = FloatLoadSite {
+                disp_rva: (SLIDER_AT + 6) as u64,
+                orig_disp: STOCK_MAX.to_bits() as i32,
+            };
+            zoom.slider_max_is_immediate = true;
+        }
+        self
+    }
+
+    fn immediate_max(&self) -> f32 {
+        // SAFETY: the immediate lies inside the mapped fake text page.
+        unsafe { std::ptr::read_unaligned((self.base() + SLIDER_AT + 6) as *const f32) }
     }
 
     fn base(&self) -> usize {
@@ -104,6 +126,7 @@ impl Drop for FakeText {
     fn drop(&mut self) {
         WANTED.store(false, Ordering::Release);
         CELL.store(0, Ordering::Release);
+        WRITTEN_SLIDER_BITS.store(0, Ordering::Release);
     }
 }
 
@@ -183,4 +206,34 @@ fn displacement_must_fit_a_rip_relative_operand() {
     assert_eq!(disp_to(0x2000, 0x1000), Some(0x1000 - 4));
     assert_eq!(disp_to(0x1000, 0x2000), Some(-0x1000 - 4));
     assert_eq!(disp_to(0x1_0000_0000_0000, 0x1000), None);
+}
+
+#[test]
+fn an_immediate_slider_max_is_rewritten_with_the_clamp_and_restored_with_it() {
+    let text = FakeText::new().into_immediate_slider();
+    let before = text.snapshot();
+    set_wanted(true, 6.0);
+    assert_eq!(text.sync(), SyncOutcome::default());
+    assert_eq!(text.immediate_max(), 6.0);
+    assert_eq!(text.loaded_max(CLAMP_AT), 6.0);
+
+    set_wanted(true, 11.0);
+    assert_eq!(text.sync(), SyncOutcome::default());
+    assert_eq!(text.immediate_max(), 11.0);
+    assert_eq!(text.loaded_max(CLAMP_AT), 11.0);
+
+    set_wanted(false, 11.0);
+    assert_eq!(text.sync(), SyncOutcome::default());
+    assert_eq!(text.snapshot(), before);
+}
+
+#[test]
+fn an_unexpected_immediate_leaves_both_sites_alone() {
+    let text = FakeText::new().into_immediate_slider();
+    // SAFETY: the fake text page is mapped and `patch_bytes` handles its protection.
+    unsafe { phencord_hook::patch_bytes(text.base() + SLIDER_AT + 6, &[1, 2, 3, 4]) }
+        .expect("corrupt immediate");
+    set_wanted(true, 6.0);
+    assert!(text.sync().failed);
+    assert_eq!(text.loaded_max(CLAMP_AT), STOCK_MAX);
 }

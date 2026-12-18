@@ -1,6 +1,8 @@
 //! Line-number-free locators for Discord Phoenix `State` store read lock/unlock, user/channel/guild
 //! getters, and `State` map field offsets.
 
+#[path = "store_getters.rs"]
+mod getters;
 #[path = "store_offsets.rs"]
 mod offsets;
 
@@ -15,6 +17,13 @@ use super::find_location_slots_by_file;
 use super::rest::resolved_calls;
 use super::shapes::{batch_callers, has_normal_return, only, size};
 use super::{Func, Funcs};
+
+fn is_frame_base(arch: Arch, reg: u8) -> bool {
+    match arch {
+        Arch::Arm64 => is_stack_reg(arch, reg),
+        Arch::X64 => reg == 4,
+    }
+}
 
 /// Unique panic message inside `CacheLock`'s lock-ordering checker (zero line numbers).
 const CACHE_LOCK_ORDER_MSG: &str =
@@ -43,6 +52,10 @@ pub struct StoreActionSigs {
     /// by value instead of `(guilds_map: *const RawTable, guild_id: *const u64)`.
     #[serde(default)]
     pub guild_get_takes_state_and_id: bool,
+    /// Byte offset of the entries pointer inside the `ChannelMap` passed to `user_get`/`channel_get`
+    /// (`8` through `101686`, `0x28` on `2.0.101989`).
+    #[serde(default)]
+    pub channel_map_entries_off: Option<usize>,
     /// `true` when `read_lock` takes `(out, &Arc<Client>, loc)` and reads the store lock from
     /// `[[client] + client_store_off] + 0x10` itself, instead of taking the lock pointer.
     #[serde(default)]
@@ -155,6 +168,8 @@ impl StoreAnchors {
             voice_guilds_off,
             guild_bucket_stride,
             guild_get_takes_state_and_id,
+            channel_map_entries_off: user_get_rva
+                .and_then(|rva| getters::getter_entries_off(img, img.base_va.wrapping_add(rva))),
             read_lock_takes_client: read_lock_rva
                 .is_some_and(|rva| read_lock_client_store_off(img, img.base_va.wrapping_add(rva)).is_some()),
         }
@@ -267,6 +282,10 @@ fn looks_like_read_unlock(img: &BinaryImage<'_>, va: u64) -> bool {
 /// reference the exact same `core::panic::Location` slot VA (unlike `get_mut`, which points at a
 /// distinct `Location` slot). Matching `channel_get` by sharing `user_get`'s `Location` slot
 /// cleanly rejects `get_mut` regardless of line-number shifts.
+///
+/// When the getters are no longer standalone bounds-checked functions (`2.0.101989`), they are the
+/// tiny wrappers placed right before the `ChannelMap::push` instantiations that reference the same
+/// `channel_map.rs` locations.
 fn locate_user_and_channel_getters(
     img: &BinaryImage<'_>,
     refs: &[CodeRef],
@@ -281,6 +300,7 @@ fn locate_user_and_channel_getters(
             fn_locs.entry((f.start, f.end)).or_default().insert(r.target_va);
         }
     }
+    let anchors: Vec<Func> = fn_locs.keys().copied().collect();
 
     let mut users: BTreeSet<(u64, u64)> = BTreeSet::new();
     let mut channels: BTreeSet<(u64, u64)> = BTreeSet::new();
@@ -309,6 +329,9 @@ fn locate_user_and_channel_getters(
         }
         None => only(channels.into_iter().map(|(va, _)| va)),
     };
+    if user.is_none() && chan.is_none() {
+        return getters::locate_thin_getters(img, &anchors);
+    }
     (
         user.map(|(va, _)| img.va_to_rva(va)),
         chan.map(|va| img.va_to_rva(va)),

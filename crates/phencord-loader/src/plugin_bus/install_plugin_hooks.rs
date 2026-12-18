@@ -16,7 +16,7 @@ use super::client_actions::{
 };
 use super::double_click::os_double_click_ms;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use super::gateway::gateway_event_hook;
+use super::gateway::{gateway_event_hook, GATEWAY_EVENT_LAYOUT};
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 use super::gateway::detour_gateway_dispatch;
 use super::presence::detour_presence_update_to_value;
@@ -198,11 +198,17 @@ pub(super) unsafe fn attach_plugin_hooks(
 
     if missing.contains(HookCaps::GATEWAY) {
         #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+        let gateway_site = ph
+            .gateway_dispatch_rva
+            .filter(|_| ph.gateway_event_layout.is_some());
+        *GATEWAY_EVENT_LAYOUT
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = ph.gateway_event_layout;
         // SAFETY: `gateway_dispatch` is a validated mid-function site matching `gateway_event_hook`.
         let attached = unsafe {
             attach_mid_once(
                 base_live,
-                ph.gateway_dispatch_rva,
+                gateway_site,
                 gateway_event_hook,
                 &ORIG_GATEWAY_DISPATCH,
                 &mut outcome,

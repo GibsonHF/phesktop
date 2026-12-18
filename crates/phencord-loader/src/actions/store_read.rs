@@ -13,6 +13,7 @@ use super::store_mem::{
 };
 
 const GUILD_BUCKET_STRIDE: usize = 0x3C0;
+const CHANNEL_MAP_ENTRIES_OFF: usize = 8;
 const USER_ENTRY_SIZE: usize = 0x90;
 const CHANNEL_ENTRY_SIZE: usize = 0xC0;
 const MEMBER_ENTRY_STRIDE: usize = 0xF0;
@@ -42,8 +43,21 @@ fn call_getter(get_fn: usize, map: usize, id: u64) -> usize {
     }
 }
 
-fn channel_map_entry(map: usize, get_fn: usize, id: u64, stride: usize) -> Option<usize> {
-    let view = index_map(map)?;
+fn channel_map_entries_off(addrs: &ResolvedStoreActions) -> usize {
+    match addrs.channel_map_entries_off {
+        Some(off) if (8..=0x40).contains(&off) && off.is_multiple_of(8) => off,
+        _ => CHANNEL_MAP_ENTRIES_OFF,
+    }
+}
+
+fn channel_map_entry(
+    map: usize,
+    get_fn: usize,
+    id: u64,
+    stride: usize,
+    addrs: &ResolvedStoreActions,
+) -> Option<usize> {
+    let view = index_map(map, channel_map_entries_off(addrs))?;
     let entry = call_getter(get_fn, map, id);
     view.owns_entry(entry, stride).then_some(entry)
 }
@@ -81,7 +95,7 @@ pub(super) fn read_user(state_ptr: usize, addrs: &ResolvedStoreActions, id: u64)
         return None;
     }
     let map = state_ptr.checked_add(addrs.users_off?)?;
-    decode_user_entry(channel_map_entry(map, addrs.user_get?, id, USER_ENTRY_SIZE)?)
+    decode_user_entry(channel_map_entry(map, addrs.user_get?, id, USER_ENTRY_SIZE, addrs)?)
 }
 
 pub(super) fn read_channel(state_ptr: usize, addrs: &ResolvedStoreActions, id: u64) -> Option<StoreChannel> {
@@ -89,7 +103,7 @@ pub(super) fn read_channel(state_ptr: usize, addrs: &ResolvedStoreActions, id: u
         return None;
     }
     let map = state_ptr.checked_add(addrs.channels_off?)?;
-    let entry = channel_map_entry(map, addrs.channel_get?, id, CHANNEL_ENTRY_SIZE)?;
+    let entry = channel_map_entry(map, addrs.channel_get?, id, CHANNEL_ENTRY_SIZE, addrs)?;
     let raw = read_bytes(entry, CHANNEL_ENTRY_SIZE)?;
     let snap = Snap(&raw);
     let recipients = read_recipients(snap.usize(0x90)).unwrap_or_default();

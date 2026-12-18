@@ -16,6 +16,7 @@ unsafe extern "C" fn no_interactivity(_: *mut u8) -> *mut u8 {
 static SYMS: TapSyms = TapSyms {
     div_layout: 0,
     text_model: None,
+    text_runs_off: 0xd8,
     div_interactivity: no_interactivity,
     element_id_off: 0,
     style_off: 0,
@@ -32,6 +33,33 @@ static SYMS: TapSyms = TapSyms {
     window_id_stack_off: None,
     occlude_off: None,
 };
+
+static SYMS_SHIFTED: TapSyms = TapSyms {
+    text_runs_off: 0xd0,
+    ..SYMS
+};
+
+#[test]
+fn model_offsets_follow_the_runs_offset_of_the_build() {
+    let text_str = "typing";
+    let mut buf = vec![0u8; RUN_SIZE];
+    buf[RUN_LEN_OFF..RUN_LEN_OFF + 8].copy_from_slice(&text_str.len().to_ne_bytes());
+    let mut model = [0u8; 0x100];
+    let ptr = buf.as_mut_ptr() as usize;
+    model[0xd0..0xd8].copy_from_slice(&ptr.to_ne_bytes());
+    model[0xd8..0xe0].copy_from_slice(&1usize.to_ne_bytes());
+    let ss = [0x18u64, text_str.as_ptr() as u64, text_str.len() as u64];
+    for (k, w) in ss.into_iter().enumerate() {
+        model[0xe0 + k * 8..0xe0 + k * 8 + 8].copy_from_slice(&w.to_ne_bytes());
+    }
+    // SAFETY: `buf` and `model` stay live across the checks.
+    let text = unsafe {
+        UiText::new(model.as_mut_ptr(), &SYMS_SHIFTED, &[], None, TextContext::default())
+    };
+    assert_eq!(text.text(), "typing");
+    assert_eq!(text.runs(), 1);
+    assert_eq!(text.run_range(0), Some(0..6));
+}
 
 /// `drawn_in(plain)` over a model whose runs are drawn in `runs`.
 fn runs_in(runs: &[[f32; 4]], plain: &[[f32; 4]]) -> bool {
@@ -227,6 +255,7 @@ fn ancestor_divs_yields_id_names_and_labels_nearest_first() {
     static LABEL_SYMS: TapSyms = TapSyms {
         div_layout: 0,
         text_model: None,
+        text_runs_off: 0xd8,
         div_interactivity: no_interactivity,
         element_id_off: 0,
         style_off: 0,

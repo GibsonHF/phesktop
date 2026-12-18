@@ -10,9 +10,13 @@ use super::raw::{shared_str, IdPath};
 use super::TapSyms;
 
 /// Text model (`UiTapSigs::text_model_rva`): the runs `Vec<TextRun>` (`cap`, `ptr`, `len`) and the
-/// text. `locate_ui_tap` checks these stores before it reports the builder.
+/// text, which follows the length. `locate_ui_tap` reports where the runs pointer sits
+/// (`TapSyms::text_runs_off`); these are the offsets of the first layout.
+#[cfg(test)]
 const MODEL_RUNS_PTR_OFF: usize = 0xd8;
+#[cfg(test)]
 const MODEL_RUNS_LEN_OFF: usize = 0xe0;
+#[cfg(test)]
 const MODEL_TEXT_OFF: usize = 0xe8;
 /// `TextRun`: colour (`Hsla`) at 0, byte length at 0x40.
 const RUN_SIZE: usize = 0x90;
@@ -42,6 +46,7 @@ pub struct TextContext {
 /// at once, so the next plugin sees it.
 pub struct UiText<'a> {
     model: *mut u8,
+    runs_off: usize,
     ancestors: Ancestors<'a>,
     context: TextContext,
     _frame: PhantomData<&'a mut u8>,
@@ -63,6 +68,7 @@ impl<'a> UiText<'a> {
     ) -> Self {
         Self {
             model,
+            runs_off: syms.text_runs_off,
             // SAFETY: forwarded contract.
             ancestors: unsafe { Ancestors::new(ancestors, path, syms) },
             context,
@@ -72,7 +78,7 @@ impl<'a> UiText<'a> {
 
     pub fn text(&self) -> &str {
         // SAFETY: `model` holds an initialised text (see `new`).
-        unsafe { shared_str(self.model.add(MODEL_TEXT_OFF)) }.unwrap_or("")
+        unsafe { shared_str(self.model.add(self.runs_off + 16)) }.unwrap_or("")
     }
 
     /// Number of the nearest enclosing element whose id is called `id_name`, for example the
@@ -143,11 +149,11 @@ impl<'a> UiText<'a> {
         let (ptr, len) = unsafe {
             (
                 self.model
-                    .add(MODEL_RUNS_PTR_OFF)
+                    .add(self.runs_off)
                     .cast::<*mut u8>()
                     .read_unaligned(),
                 self.model
-                    .add(MODEL_RUNS_LEN_OFF)
+                    .add(self.runs_off + 8)
                     .cast::<usize>()
                     .read_unaligned(),
             )
@@ -229,7 +235,7 @@ impl<'a> UiText<'a> {
         // SAFETY: the model owns its text and its `n` runs; the old text is dropped exactly once
         // and replaced by one Discord's allocator owns.
         unsafe {
-            let slot = self.model.add(MODEL_TEXT_OFF);
+            let slot = self.model.add(self.runs_off + 16);
             drop_shared_string(slot);
             slot.cast::<crate::gpui::SharedString>().write_unaligned(ss);
             for (i, len) in lens.iter().enumerate() {

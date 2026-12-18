@@ -346,3 +346,32 @@ mod arm64 {
         );
     }
 }
+
+mod text_model {
+    use super::*;
+
+    fn stored(offsets: &'static [i64]) -> impl Fn(i64, u8) -> bool {
+        move |offset, _| offsets.contains(&offset)
+    }
+
+    #[test]
+    fn runs_pointer_follows_the_capacity_of_either_layout() {
+        let before = stored(&[0xd0, 0xd8, 0xe0, 0xf8, 0x100]);
+        let after = stored(&[0xc8, 0xd0, 0xd8, 0xf0, 0xf8, 0x100]);
+        assert_eq!(runs_ptr_off(before), Some(0xd8));
+        assert_eq!(runs_ptr_off(after), Some(0xd0));
+    }
+
+    #[test]
+    fn runs_pointer_needs_the_whole_model_layout() {
+        assert_eq!(runs_ptr_off(stored(&[0xd0, 0xd8, 0xe0])), None);
+        assert_eq!(runs_ptr_off(stored(&[0xd0, 0xd8, 0xf8])), None);
+        assert_eq!(runs_ptr_off(stored(&[])), None);
+    }
+
+    #[test]
+    fn runs_pointer_is_rejected_when_two_layouts_fit() {
+        let both = stored(&[0xc8, 0xd0, 0xd8, 0xe0, 0xf0, 0xf8]);
+        assert_eq!(runs_ptr_off(both), None);
+    }
+}

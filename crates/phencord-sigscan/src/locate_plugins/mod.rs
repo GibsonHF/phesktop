@@ -28,13 +28,15 @@ mod invites_paused;
 #[cfg(test)]
 mod tests_better_folders;
 #[cfg(test)]
+mod tests_gateway_event;
+#[cfg(test)]
 mod tests_hidden_channels;
 #[cfg(test)]
 mod tests_invites_paused;
 pub use avatar_zoom::{AvatarZoomSigs, FloatLoadSite};
 pub use better_folders::BetterFolderSigs;
 pub use hidden_channels::HiddenChannelSigs;
-pub use gateway_event::GATEWAY_EVENT_CLIENT_SLOT;
+pub use gateway_event::{EventReg, GatewayEventLayout};
 mod message_gates;
 #[cfg(test)]
 mod tests_message_gates;
@@ -95,6 +97,8 @@ pub struct PluginHookSigs {
     /// Exact 9-argument wildcard Gateway observer dispatcher (`event_name`, `payload_json`).
     /// Powers `RelationshipNotifier`, `VcNarrator`, `CallTimer`, `UserVoiceShow`, etc.
     pub gateway_dispatch_rva: Option<u64>,
+    #[serde(default)]
+    pub gateway_event_layout: Option<GatewayEventLayout>,
     /// Voice channel join guard `should_skip_voice_join(window, channel_id, flag, app) -> bool`.
     /// Powers `VoiceChatDoubleClick` (`vcDoubleClick`).
     pub voice_join_guard_rva: Option<u64>,
@@ -178,6 +182,8 @@ pub struct PluginHookSigs {
     #[serde(default)]
     pub ghost_reserve_slot_rva: Option<u64>,
     #[serde(default)]
+    pub ghost_row_id_off: Option<u32>,
+    #[serde(default)]
     pub invites_paused_rva: Option<u64>,
     #[serde(default)]
     pub hidden_channels: Option<HiddenChannelSigs>,
@@ -185,6 +191,8 @@ pub struct PluginHookSigs {
     pub better_folders: Option<BetterFolderSigs>,
     #[serde(default)]
     pub friend_rows_rva: Option<u64>,
+    #[serde(default)]
+    pub friend_rows_vec_off: Option<u32>,
     #[serde(default)]
     pub avatar_zoom: Option<AvatarZoomSigs>,
     #[serde(default)]
@@ -340,6 +348,8 @@ pub(crate) fn locate_plugin_hooks_from_refs(
     let sound_cmd_send_rva = audio_voice::locate_sound_cmd_send(img, &ringtone_funcs);
     let call_idle_poll_rva = audio_voice::locate_call_idle_poll(img, &call_idle_funcs);
     let gateway_dispatch_rva = audio_voice::locate_gateway_dispatch(img, dispatch_observer_rvas);
+    let gateway_event_layout =
+        gateway_dispatch_rva.and_then(|rva| gateway_event::locate_event_layout(img, rva));
     let voice_join_guard_rva = audio_voice::locate_voice_join_guard(img, &voice_join_funcs);
     let experiments_page_vis_rva = visibility_guards
         .iter()
@@ -369,7 +379,7 @@ pub(crate) fn locate_plugin_hooks_from_refs(
     let (mosaic_layout_rva, mosaic_single_row_rva, mosaic_row_grow_rva) =
         ui_quotes_mosaic::locate_mosaic_hooks(img, &mosaic_parent_funcs);
     let ghost_alive_rva = ghost_alive::locate_ghost_alive(img);
-    let friend_rows_rva = friend_rows::locate_friend_rows_site(img);
+    let friend_rows = friend_rows::locate_friend_rows_site(img);
     let ghost_persist =
         ghost_alive_rva.and_then(|rva| ghost_persist::locate_ghost_persist(img, rva));
     let presence_loop = presence::locate_presence_loop(img, &presence_ops_funcs, &select_funcs);
@@ -396,6 +406,7 @@ pub(crate) fn locate_plugin_hooks_from_refs(
         sound_cmd_send_rva,
         call_idle_poll_rva,
         gateway_dispatch_rva,
+        gateway_event_layout,
         voice_join_guard_rva,
         experiments_page_vis_rva,
         presence_update_rva,
@@ -421,10 +432,12 @@ pub(crate) fn locate_plugin_hooks_from_refs(
         ghost_stash_rva: ghost_persist.map(|sites| sites.stash_rva),
         ghost_restore_rva: ghost_persist.map(|sites| sites.restore_rva),
         ghost_reserve_slot_rva: ghost_persist.map(|sites| sites.reserve_slot_rva),
+        ghost_row_id_off: ghost_alive::locate_ghost_row_id_off(img),
         invites_paused_rva: invites_paused::locate_invites_paused(img),
         hidden_channels: hidden_channels::locate_hidden_channels(img),
         better_folders: better_folders::locate_better_folders(img),
-        friend_rows_rva,
+        friend_rows_rva: friend_rows.map(|(rva, _)| rva),
+        friend_rows_vec_off: friend_rows.map(|(_, vec_off)| vec_off),
         avatar_zoom: avatar_zoom::locate_avatar_zoom(img),
         profile_body_rva: profile_body::locate_profile_body_return(img),
     })

@@ -5,9 +5,11 @@ use phencord_hook::x64::MidContext;
 
 use super::{
     friend_rows_hook, plan_order, set_wanted, Plan, RowKey, REQUESTS, ROW_HEADER_KEY_OFFSET,
-    ROW_SIZE, ROW_TAG_OFFSET, ROW_USER_ID_OFFSET, SINCE, VIEW_ROWS_LEN_OFFSET,
-    VIEW_ROWS_PTR_OFFSET, WANTED,
+    ROW_SIZE, ROW_TAG_OFFSET, ROW_USER_ID_OFFSET, SINCE, VIEW_ROWS_LEN_DELTA, VIEW_ROWS_OFFSET,
+    WANTED,
 };
+
+const ROWS_OFFSET: usize = 0x378;
 
 const ROW_WORDS: usize = ROW_SIZE / 8;
 
@@ -52,10 +54,15 @@ struct FakeView {
 
 impl FakeView {
     fn new(keys: &[RowKey]) -> Self {
+        Self::at(ROWS_OFFSET, keys)
+    }
+
+    fn at(offset: usize, keys: &[RowKey]) -> Self {
         let rows: Vec<u64> = keys.iter().flat_map(|&key| row_words(key)).collect();
         let mut view = vec![0u64; 0x400 / 8];
-        view[VIEW_ROWS_PTR_OFFSET / 8] = rows.as_ptr() as u64;
-        view[VIEW_ROWS_LEN_OFFSET / 8] = keys.len() as u64;
+        view[offset / 8] = rows.as_ptr() as u64;
+        view[(offset + VIEW_ROWS_LEN_DELTA) / 8] = keys.len() as u64;
+        VIEW_ROWS_OFFSET.store(offset, std::sync::atomic::Ordering::Release);
         Self { view, rows }
     }
 
@@ -178,10 +185,10 @@ fn hook_ignores_implausible_row_vectors() {
     reset(true);
     cache(&[]);
     let mut host = FakeView::new(&pending_rows());
-    host.view[VIEW_ROWS_LEN_OFFSET / 8] = 1 << 40;
+    host.view[(ROWS_OFFSET + VIEW_ROWS_LEN_DELTA) / 8] = 1 << 40;
     host.fire();
-    host.view[VIEW_ROWS_LEN_OFFSET / 8] = 7;
-    host.view[VIEW_ROWS_PTR_OFFSET / 8] = 0x1003;
+    host.view[(ROWS_OFFSET + VIEW_ROWS_LEN_DELTA) / 8] = 7;
+    host.view[ROWS_OFFSET / 8] = 0x1003;
     host.fire();
     assert_eq!(host.user_ids(), vec![0, 10, 11, 12, 0, 20, 21]);
     set_wanted(false);
@@ -195,5 +202,20 @@ fn undated_requests_sort_after_dated_ones() {
     let mut host = FakeView::new(&pending_rows());
     host.fire();
     assert_eq!(host.user_ids(), vec![0, 11, 12, 10, 0, 21, 20]);
+    set_wanted(false);
+}
+
+#[test]
+fn hook_reads_the_rows_vec_where_the_scan_found_it() {
+    let _guard = lock();
+    reset(true);
+    cache(&[(10, 3, 100), (11, 3, 300), (12, 3, 200), (20, 4, 50), (21, 4, 70)]);
+    let mut host = FakeView::at(0x3e8, &pending_rows());
+    host.fire();
+    assert_eq!(host.user_ids(), vec![0, 11, 12, 10, 0, 21, 20]);
+    let mut host = FakeView::at(0x3e8, &pending_rows());
+    VIEW_ROWS_OFFSET.store(0, std::sync::atomic::Ordering::Release);
+    host.fire();
+    assert_eq!(host.user_ids(), vec![0, 10, 11, 12, 0, 20, 21]);
     set_wanted(false);
 }

@@ -84,10 +84,10 @@ pub(super) fn locate_voice_join_guard(
     None
 }
 
-/// Checks `voice_join_guard(window, channel_id, flag, app) -> bool`: 2..=4 direct calls,
-/// at least one conditional branch (short-circuit check before calling the modal helper),
-/// and normal return.
-fn looks_like_voice_join_guard(img: &BinaryImage<'_>, start: u64, end: u64) -> bool {
+/// Checks `voice_join_guard(window, channel_id, flag, app) -> bool`: 2..=4 direct calls (up to 8
+/// on ELF x64, where it also has to keep all four arguments), at least one conditional branch
+/// (short-circuit check before calling the modal helper), and normal return.
+pub(super) fn looks_like_voice_join_guard(img: &BinaryImage<'_>, start: u64, end: u64) -> bool {
     let steps = func_decode::decode_func(img, start, end);
     let calls = steps
         .iter()
@@ -95,7 +95,21 @@ fn looks_like_voice_join_guard(img: &BinaryImage<'_>, start: u64, end: u64) -> b
         .count();
     let has_branch = steps.iter().any(|s| matches!(s.op, StepOp::CondBranch));
     let has_ret = steps.iter().any(|s| matches!(s.op, StepOp::Ret));
-    (2..=4).contains(&calls) && has_branch && has_ret
+    let sysv = img.arch == Arch::X64 && img.format == BinaryFormat::Elf;
+    let max_calls = if sysv { 8 } else { 4 };
+    (2..=max_calls).contains(&calls)
+        && has_branch
+        && has_ret
+        && (!sysv || keeps_sysv_arguments(&steps))
+}
+
+fn keeps_sysv_arguments(steps: &[func_decode::Step]) -> bool {
+    [7, 6, 2, 1].into_iter().all(|arg| {
+        steps
+            .iter()
+            .take(16)
+            .any(|s| matches!(s.op, StepOp::MovReg { rm, .. } if rm == arg))
+    })
 }
 
 pub(super) fn locate_sound_cmd_send(

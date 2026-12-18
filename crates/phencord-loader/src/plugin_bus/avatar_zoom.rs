@@ -11,6 +11,7 @@ const DEFAULT_MAX_ZOOM: f32 = 4.0;
 static WANTED: AtomicBool = AtomicBool::new(false);
 static MAX_ZOOM_BITS: AtomicU32 = AtomicU32::new(DEFAULT_MAX_ZOOM.to_bits());
 static CELL: AtomicUsize = AtomicUsize::new(0);
+static WRITTEN_SLIDER_BITS: AtomicU32 = AtomicU32::new(0);
 
 pub(crate) fn set_wanted(wanted: bool, max_zoom: f32) {
     MAX_ZOOM_BITS.store(max_zoom.to_bits(), Ordering::Release);
@@ -72,6 +73,14 @@ unsafe fn retarget(field: usize, to: i32, label: &str, outcome: &mut SyncOutcome
     }
 }
 
+fn known_slider(zoom: &AvatarZoomSigs, value: i32) -> i32 {
+    match WRITTEN_SLIDER_BITS.load(Ordering::Acquire) {
+        0 => value,
+        written if zoom.slider_max_is_immediate => written as i32,
+        _ => value,
+    }
+}
+
 fn field_addr(base_live: usize, site: FloatLoadSite) -> usize {
     base_live.wrapping_add(site.disp_rva as usize)
 }
@@ -88,13 +97,17 @@ unsafe fn apply(base_live: usize, zoom: &AvatarZoomSigs, bits: u32, outcome: &mu
         cell = addr;
         CELL.store(cell, Ordering::Release);
     }
-    let (Some(slider_disp), Some(clamp_disp)) = (disp_to(cell, slider), disp_to(cell, clamp))
-    else {
+    let slider_value = if zoom.slider_max_is_immediate {
+        Some(bits as i32)
+    } else {
+        disp_to(cell, slider)
+    };
+    let (Some(slider_value), Some(clamp_disp)) = (slider_value, disp_to(cell, clamp)) else {
         log::warn!("plugin_bus: avatar zoom constant page is out of reach of the patch sites");
         outcome.failed = true;
         return;
     };
-    if !holds_known_disp(slider, zoom.slider_max.orig_disp, slider_disp)
+    if !holds_known_disp(slider, zoom.slider_max.orig_disp, known_slider(zoom, slider_value))
         || !holds_known_disp(clamp, zoom.clamp_max.orig_disp, clamp_disp)
     {
         log::warn!("plugin_bus: avatar zoom site bytes mismatch, leaving both untouched");
@@ -104,8 +117,11 @@ unsafe fn apply(base_live: usize, zoom: &AvatarZoomSigs, bits: u32, outcome: &mu
     // SAFETY: both fields were located and verified against the live image, `cell` is mapped.
     unsafe {
         write_cell(cell, bits, outcome);
-        retarget(slider, slider_disp, "slider max", outcome);
+        retarget(slider, slider_value, "slider max", outcome);
         retarget(clamp, clamp_disp, "zoom clamp", outcome);
+    }
+    if zoom.slider_max_is_immediate {
+        WRITTEN_SLIDER_BITS.store(bits, Ordering::Release);
     }
 }
 
@@ -116,11 +132,15 @@ unsafe fn restore(base_live: usize, zoom: &AvatarZoomSigs, outcome: &mut SyncOut
     }
     let slider = field_addr(base_live, zoom.slider_max);
     let clamp = field_addr(base_live, zoom.clamp_max);
-    let (Some(slider_disp), Some(clamp_disp)) = (disp_to(cell, slider), disp_to(cell, clamp))
-    else {
+    let slider_value = if zoom.slider_max_is_immediate {
+        Some(0)
+    } else {
+        disp_to(cell, slider)
+    };
+    let (Some(slider_value), Some(clamp_disp)) = (slider_value, disp_to(cell, clamp)) else {
         return;
     };
-    if !holds_known_disp(slider, zoom.slider_max.orig_disp, slider_disp)
+    if !holds_known_disp(slider, zoom.slider_max.orig_disp, known_slider(zoom, slider_value))
         || !holds_known_disp(clamp, zoom.clamp_max.orig_disp, clamp_disp)
     {
         log::warn!("plugin_bus: avatar zoom site bytes mismatch, leaving both untouched");
@@ -132,6 +152,7 @@ unsafe fn restore(base_live: usize, zoom: &AvatarZoomSigs, outcome: &mut SyncOut
         retarget(slider, zoom.slider_max.orig_disp, "slider max", outcome);
         retarget(clamp, zoom.clamp_max.orig_disp, "zoom clamp", outcome);
     }
+    WRITTEN_SLIDER_BITS.store(0, Ordering::Release);
 }
 
 #[cfg(test)]

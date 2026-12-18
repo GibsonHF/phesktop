@@ -15,6 +15,7 @@ mod layouts;
 mod layouts_chat;
 mod notice_clip;
 mod ops;
+mod ops_layout;
 mod ops_vtable;
 mod rest;
 mod rest_route;
@@ -29,9 +30,13 @@ mod tests;
 #[cfg(test)]
 mod tests_decoys;
 #[cfg(test)]
+mod tests_ops_layout;
+#[cfg(test)]
 mod tests_store;
 #[cfg(test)]
 mod tests_store_decoys;
+#[cfg(test)]
+mod tests_store_x64;
 
 pub use ops::OpsActionSigs;
 pub use rest::RestActionSigs;

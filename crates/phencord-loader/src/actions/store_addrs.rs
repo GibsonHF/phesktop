@@ -35,6 +35,7 @@ pub(super) struct ResolvedStoreActions {
     pub channel_get: Option<usize>,
     pub guild_get: Option<usize>,
     pub guild_bucket_stride: usize,
+    pub channel_map_entries_off: Option<usize>,
     pub current_user_off: Option<usize>,
     pub users_off: Option<usize>,
     pub channels_off: Option<usize>,
@@ -51,6 +52,8 @@ pub(super) struct ResolvedStoreActions {
     pub mark_guilds_read_spawn: Option<usize>,
     pub mark_guilds_read_detach: Option<usize>,
     pub mark_guilds_read_fut_size: Option<usize>,
+    pub mark_guilds_read_wrap: Option<usize>,
+    pub mark_guilds_read_inner_size: Option<usize>,
     pub pick_status: Option<usize>,
     pub status_label: Option<usize>,
 }
@@ -79,6 +82,7 @@ impl ResolvedStoreActions {
             channel_get: live(st.channel_get_rva),
             guild_get: live(st.guild_get_rva),
             guild_bucket_stride: st.guild_bucket_stride.unwrap_or(0x3C0),
+            channel_map_entries_off: st.channel_map_entries_off,
             current_user_off: st.current_user_off,
             users_off: st.users_off,
             channels_off: st.channels_off,
@@ -94,6 +98,8 @@ impl ResolvedStoreActions {
             mark_guilds_read_spawn: live(o.mark_guilds_read_spawn_rva),
             mark_guilds_read_detach: live(o.mark_guilds_read_detach_rva),
             mark_guilds_read_fut_size: o.mark_guilds_read_fut_size,
+            mark_guilds_read_wrap: live(o.mark_guilds_read_wrap_rva),
+            mark_guilds_read_inner_size: o.mark_guilds_read_inner_size,
             pick_status: live(o.pick_status_rva),
             status_label: live(o.status_label_rva),
         }
@@ -163,6 +169,19 @@ impl ResolvedStoreActions {
             && self
                 .mark_guilds_read_fut_size
                 .is_some_and(|sz| (0x40..=MAX_OP_FUTURE_BYTES).contains(&sz))
+            && self.guilds_future_layout_is_valid()
+    }
+
+    fn guilds_future_layout_is_valid(&self) -> bool {
+        match (self.mark_guilds_read_wrap, self.mark_guilds_read_inner_size) {
+            (None, None) => true,
+            (Some(_), Some(inner)) => {
+                inner >= 0x20
+                    && inner.is_multiple_of(8)
+                    && self.mark_guilds_read_fut_size.is_some_and(|sz| inner + 8 < sz)
+            }
+            _ => false,
+        }
     }
 
     pub(super) fn has_set_status(&self, core: &ResolvedActions) -> bool {

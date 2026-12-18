@@ -9,16 +9,16 @@ use crate::locate::find_str_descriptor_slots;
 
 use super::super::rest::{follow_stubs, resolved_calls};
 use super::super::shapes::{majority_winner, only, size};
-use super::Func;
+use super::{is_frame_base, Func};
 
 fn step_offset_imm(img: &BinaryImage<'_>, step: &Step, include_load: bool) -> Option<i64> {
     match step.op {
         StepOp::Load { base, offset, size: 8, .. }
-            if include_load && !is_stack_reg(img.arch, base) =>
+            if include_load && !is_frame_base(img.arch, base) =>
         {
             Some(offset)
         }
-        StepOp::AddImm { rn, imm, .. } if !is_stack_reg(img.arch, rn) => Some(imm),
+        StepOp::AddImm { rn, imm, .. } if !is_frame_base(img.arch, rn) => Some(imm),
         StepOp::MovImm { value, .. } => {
             // Skip ARM64 `movz` immediately followed by `movk` (64-bit constant such as DISCORD_EPOCH).
             if img.arch == Arch::Arm64 {
@@ -278,16 +278,16 @@ pub(super) fn locate_current_user_off(
             }
         }
         Arch::X64 => {
-            // `cmp dword ptr [reg+disp32], 2` (`83 b8..bf <disp32> 02`) followed within 48 bytes
-            // by `[reg + disp32 + 0x28]` (`cmp [rbx+0x1478], rax`).
+            // `cmp dword ptr [reg+disp32], 2` (`83 b8..bf <disp32> 02`, with a SIB byte for `r12`)
+            // followed within 48 bytes by `[reg + disp32 + 0x28]` (`cmp [rbx+0x1478], rax`).
             let bytes = img.text.slice_at(f.0, size(f) as usize)?;
-            for i in 0..bytes.len().saturating_sub(7) {
-                if bytes[i] == 0x83 && (0xb8..=0xbf).contains(&bytes[i + 1]) && bytes[i + 6] == 2 {
-                    let disp = i32::from_le_bytes(bytes[i + 2..i + 6].try_into().ok()?);
+            for i in 0..bytes.len().saturating_sub(8) {
+                let d = i + 2 + usize::from(bytes[i + 1] == 0xbc);
+                if bytes[i] == 0x83 && (0xb8..=0xbf).contains(&bytes[i + 1]) && bytes[d + 4] == 2 {
+                    let disp = i32::from_le_bytes(bytes[d..d + 4].try_into().ok()?);
                     if (0x1000..=0x6000).contains(&disp) && disp % 8 == 0 {
-                        let id_disp = (disp + 0x28).to_le_bytes();
-                        let win_end = (i + 56).min(bytes.len());
-                        if bytes[i + 7..win_end].windows(4).any(|w| w == id_disp) {
+                        let id = (disp + 0x28).to_le_bytes();
+                        if bytes[d + 5..(i + 56).min(bytes.len())].windows(4).any(|w| w == id) {
                             hits.insert(disp as usize);
                         }
                     }
@@ -310,7 +310,7 @@ fn collect_state_offsets_in_range(
     for (i, s) in steps.iter().enumerate() {
         // Combine ARM64 page-shifted `add rd, base, #(hi<<12)` + `ldr`/`add`/`ldp [rd + lo]`.
         if let StepOp::AddImm { rd, rn, imm: hi } = s.op {
-            if !is_stack_reg(img.arch, rn) && hi >= 0x1000 && hi % 0x1000 == 0 {
+            if !is_frame_base(img.arch, rn) && hi >= 0x1000 && hi % 0x1000 == 0 {
                 let mut combined = false;
                 for n in steps[i + 1..steps.len().min(i + 14)].iter() {
                     let lo_pair: Option<(i64, Option<i64>)> = match n.op {

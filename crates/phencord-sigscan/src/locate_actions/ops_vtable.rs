@@ -52,7 +52,7 @@ fn locate_op_via_poll_vtable_direct(
     poll_va: u64,
     range: &RangeInclusive<usize>,
 ) -> (Option<u64>, Option<u64>, Option<usize>) {
-    let mut vts = BTreeSet::new();
+    let mut candidates = BTreeSet::new();
     for sec in &img.data {
         let pad = ((8 - (sec.va % 8)) % 8) as usize;
         let bytes = sec.bytes;
@@ -60,25 +60,34 @@ fn locate_op_via_poll_vtable_direct(
         while off + 0x20 <= bytes.len() {
             let raw_poll = u64::from_le_bytes(bytes[off + 0x18..off + 0x20].try_into().unwrap());
             if img.decode_pointer(raw_poll) == Some(poll_va) {
-                let vt_va = sec.va + off as u64;
-                if let (Some(drop_va), Some(sz), Some(align)) = (
-                    img.read_ptr(vt_va),
-                    img.read_u64(vt_va + 8),
-                    img.read_u64(vt_va + 16),
-                ) {
-                    if let Ok(sz) = usize::try_from(sz) {
-                        if img.text.contains_va(drop_va)
-                            && align.is_power_of_two()
-                            && align <= 64
-                            && range.contains(&sz)
-                            && sz.is_multiple_of(8)
-                        {
-                            vts.insert((vt_va, sz));
-                        }
-                    }
-                }
+                candidates.insert(sec.va + off as u64);
             }
             off += 8;
+        }
+    }
+    candidates.extend(
+        img.relocs
+            .iter()
+            .filter(|r| r.target_va == poll_va)
+            .filter_map(|r| r.va.checked_sub(0x18)),
+    );
+    let mut vts = BTreeSet::new();
+    for vt_va in candidates {
+        if let (Some(drop_va), Some(sz), Some(align)) = (
+            img.read_ptr(vt_va),
+            img.read_u64(vt_va + 8),
+            img.read_u64(vt_va + 16),
+        ) {
+            if let Ok(sz) = usize::try_from(sz) {
+                if img.text.contains_va(drop_va)
+                    && align.is_power_of_two()
+                    && align <= 64
+                    && range.contains(&sz)
+                    && sz.is_multiple_of(8)
+                {
+                    vts.insert((vt_va, sz));
+                }
+            }
         }
     }
     let Some((vt_va, fut_size)) = only(vts) else {

@@ -32,6 +32,9 @@ pub struct UiTapSigs {
     /// `(&mut model, &layout, &mut text, &mut runs, window)`: every text passes here. `None` when
     /// the model is not laid out the way the loader reads it.
     pub text_model_rva: Option<u64>,
+    /// Offset of the text model's `Vec<TextRun>` data pointer; its length and the text follow.
+    #[serde(default)]
+    pub text_model_runs_off: Option<usize>,
     /// Discord's own `__rust_alloc(size, align)` and `__rust_dealloc(ptr, size, align)`. Everything
     /// handed over to Discord's elements has to come from them, its allocator counts sizes.
     pub alloc_rva: u64,
@@ -96,10 +99,12 @@ pub(super) fn locate_ui_tap(img: &BinaryImage<'_>, at: &UiTapAnchors<'_>) -> Opt
         at.div_id_va?,
         at.div_style_mut_va?,
     )?;
-    let text_model_va = at
+    let text_model = at
         .div_child_str_va
         .and_then(|va| text_model_from(img, va))
-        .filter(|&va| alloc_call(img, &func_decode::decode_func_at(img, va)) == Some(alloc_va));
+        .filter(|&(va, _)| {
+            alloc_call(img, &func_decode::decode_func_at(img, va)) == Some(alloc_va)
+        });
     let automation_id_off = interactivity_fields(img, &default_steps);
     let listener_offs = listeners::locate_listener_offsets(
         img,
@@ -118,7 +123,8 @@ pub(super) fn locate_ui_tap(img: &BinaryImage<'_>, at: &UiTapAnchors<'_>) -> Opt
     );
     Some(UiTapSigs {
         div_layout_rva: img.va_to_rva(div_layout_va),
-        text_model_rva: text_model_va.map(|va| img.va_to_rva(va)),
+        text_model_rva: text_model.map(|(va, _)| img.va_to_rva(va)),
+        text_model_runs_off: text_model.map(|(_, runs_off)| runs_off),
         alloc_rva: img.va_to_rva(alloc_va),
         dealloc_rva: img.va_to_rva(dealloc_after(img, alloc_va)?),
         element_id_off: element_id,
@@ -182,7 +188,7 @@ fn div_layout_from(img: &BinaryImage<'_>, into_any_va: u64) -> Option<u64> {
 
 /// `<SharedString as Element>::request_layout` allocates a `TextLayout` and builds its model
 /// (2 call hops in `2.0.101081`, 3 on Mac/Win `2.0.101686`, 4 on Linux ELF `2.0.101686`).
-fn text_model_from(img: &BinaryImage<'_>, div_child_str_va: u64) -> Option<u64> {
+fn text_model_from(img: &BinaryImage<'_>, div_child_str_va: u64) -> Option<(u64, usize)> {
     let into_any = *real_calls(img, &func_decode::decode_func_at(img, div_child_str_va)).first()?;
     let mut visited = HashSet::new();
     for drawable in request_layouts(img, into_any) {
@@ -193,8 +199,8 @@ fn text_model_from(img: &BinaryImage<'_>, div_child_str_va: u64) -> Option<u64> 
                 if !visited.insert(va) {
                     continue;
                 }
-                if is_text_model_builder(img, va) {
-                    return Some(va);
+                if let Some(runs_off) = text_model_runs_off(img, va) {
+                    return Some((va, runs_off));
                 }
                 next.extend(
                     real_calls(img, &func_decode::decode_func_at(img, va))
@@ -219,13 +225,12 @@ fn real_calls(img: &BinaryImage<'_>, steps: &[Step]) -> Vec<u64> {
 }
 
 /// Checks the parts of the model and of `TextRun` the loader touches: the default run is `0x90`
-/// bytes with its length at `+0x40`, the model keeps the runs at `+0xd0` and the text at `+0xe8`.
-fn is_text_model_builder(img: &BinaryImage<'_>, va: u64) -> bool {
-    let Some(range) = img.find_function(va) else {
-        return false;
-    };
+/// bytes with its length at `+0x40`, the model keeps `{ cap, ptr, len }` of the runs followed by
+/// the text. Returns the offset of the runs pointer.
+fn text_model_runs_off(img: &BinaryImage<'_>, va: u64) -> Option<usize> {
+    let range = img.find_function(va)?;
     if !(0x200..0x800).contains(&(range.end - range.start)) {
-        return false;
+        return None;
     }
     let steps = func_decode::decode_func_at(img, va);
     // On Linux ELF (`-fomit-frame-pointer`), `rbp` (reg 5) is a callee-saved GPR that often holds
@@ -249,14 +254,25 @@ fn is_text_model_builder(img: &BinaryImage<'_>, va: u64) -> bool {
                     && !is_local_stack(base))
         })
     };
-    // arm64 writes these words in pairs, a pair is reported by its first word.
-    steps
+    if !steps
         .iter()
         .any(|s| matches!(s.op, StepOp::MovImm { value: 0x90, .. }))
-        && stores(0x40, 8)
-        && (stores(0xc8, 8) || stores(0xd0, 8))
-        && (stores(0xd8, 8) || stores(0xe0, 8))
-        && (stores(0xf8, 8) || stores(0x100, 8))
+        || !stores(0x40, 8)
+    {
+        return None;
+    }
+    runs_ptr_off(stores)
+}
+
+/// The model stores the runs `{ cap, ptr, len }`, then the 24-byte text, then one more word. The
+/// text is written with a vector store the decoder does not report, so the last word of it stands
+/// in. arm64 writes these words in pairs, a pair is reported by its first word.
+fn runs_ptr_off(stores: impl Fn(i64, u8) -> bool) -> Option<usize> {
+    let mut hits = (0x80..=0x140i64).step_by(8).filter(|&cap| {
+        stores(cap, 8) && stores(cap + 8, 8) && stores(cap + 16, 8) && stores(cap + 40, 8)
+    });
+    let cap = hits.next()?;
+    hits.next().is_none().then_some(cap as usize + 8)
 }
 
 /// `Div::id` writes `Some(id)` right after it asks for the `Interactivity`.

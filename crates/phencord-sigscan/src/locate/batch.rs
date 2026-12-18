@@ -7,7 +7,7 @@ use crate::{
     locate_actions, locate_fakenitro, locate_gpui, locate_menus, locate_plugins, locate_settings,
 };
 
-use super::core::build_mana_theme_sigs;
+use super::core::{build_mana_theme_sigs, defaults_to_two};
 use super::{
     find_access_gate_slots, find_code_refs, fn_returns_loaded_u32, AccessGateSigs, GatewaySigs,
     ScanReport, ACCESS_EXPERIMENTS, SCAN_SCHEMA_VERSION,
@@ -40,8 +40,8 @@ pub fn locate_all(img: &BinaryImage<'_>) -> ScanReport {
     let adopt_vas = rodata_set(img, b"gateway connect adopted the early socket");
     let dispatch_vas = rodata_set(img, b"dispatch observer panicked");
     let settings_vas = rodata_set(img, b"DESKTOP_PHOENIX");
-    let privacy_vas = rodata_set(img, b"privacy-loading");
-    let notif_vas = rodata_set(img, b"notifications-loading");
+    let family_loading_vas = rodata_set(img, b"family-center-loading");
+    let accessibility_loading_vas = rodata_set(img, b"accessibility-loading");
     let logout_vas = rodata_set(img, b"us-logout");
     let lang_time_vas = rodata_set(img, b"LANGUAGE_AND_TIME");
     let devmode_vas = rodata_set(img, b"set-devmode");
@@ -115,8 +115,8 @@ pub fn locate_all(img: &BinaryImage<'_>) -> ScanReport {
     all_targets.extend(&adopt_vas);
     all_targets.extend(&dispatch_vas);
     all_targets.extend(&settings_vas);
-    all_targets.extend(&privacy_vas);
-    all_targets.extend(&notif_vas);
+    all_targets.extend(&family_loading_vas);
+    all_targets.extend(&accessibility_loading_vas);
     all_targets.extend(&logout_vas);
     all_targets.extend(&lang_time_vas);
     all_targets.extend(&devmode_vas);
@@ -188,8 +188,12 @@ pub fn locate_all(img: &BinaryImage<'_>) -> ScanReport {
         };
         let rva = img.va_to_rva(range.start);
         if access_direct_slots.contains(&r.target_va) {
-            gate_direct_funcs.insert(rva);
-        } else if access_struct_slots.contains(&r.target_va) {
+            if defaults_to_two(img, range.start, range.end) {
+                gate_direct_funcs.insert(rva);
+            }
+        } else if access_struct_slots.contains(&r.target_va)
+            && defaults_to_two(img, range.start, range.end)
+        {
             gate_struct_funcs.insert(rva);
         }
         if mana_vas.contains(&r.target_va) {
@@ -272,8 +276,8 @@ pub fn locate_all(img: &BinaryImage<'_>) -> ScanReport {
     let settings = locate_settings::locate_settings_from_refs(
         img,
         &settings_vas,
-        &privacy_vas,
-        &notif_vas,
+        &family_loading_vas,
+        &accessibility_loading_vas,
         &logout_vas,
         &lang_time_vas,
         &nav_overlay_vas,

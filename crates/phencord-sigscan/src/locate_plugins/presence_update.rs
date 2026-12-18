@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use crate::image::{BinaryImage, CodeRef};
+use crate::func_decode::{self, StepOp};
+use crate::image::{Arch, BinaryFormat, BinaryImage, CodeRef};
 
 const SERIALIZER_SIZE: std::ops::RangeInclusive<u64> = 0x100..=0x600;
+const NAME_LEN: u64 = 14;
+const FIELD_COUNT: u64 = 4;
 
 pub(crate) struct PresenceUpdateAnchors {
     pooled: HashSet<u64>,
@@ -59,7 +62,9 @@ impl PresenceUpdateAnchors {
             }
             *field_hits.entry(func).or_insert(0) |= bit;
         }
-        let in_range = |&(start, end): &(u64, u64)| SERIALIZER_SIZE.contains(&end.saturating_sub(start));
+        let in_range = |&(start, end): &(u64, u64)| {
+            SERIALIZER_SIZE.contains(&end.saturating_sub(start)) && opens_value_struct(img, start, end)
+        };
         if let Some(&(start, _)) = pooled_funcs.iter().find(|f| in_range(f)) {
             return Some(img.va_to_rva(start));
         }
@@ -69,4 +74,18 @@ impl PresenceUpdateAnchors {
         let (func, _) = matches.next()?;
         matches.next().is_none().then(|| img.va_to_rva(func.0))
     }
+}
+
+pub(super) fn opens_value_struct(img: &BinaryImage<'_>, start: u64, end: u64) -> bool {
+    if img.arch != Arch::X64 || img.format != BinaryFormat::Elf {
+        return true;
+    }
+    let steps = func_decode::decode_func(img, start, end);
+    let loads = |reg: u8, value: u64| {
+        steps
+            .iter()
+            .take(16)
+            .any(|s| matches!(s.op, StepOp::MovImm { reg: r, value: v } if r == reg && v == value))
+    };
+    loads(2, NAME_LEN) && loads(1, FIELD_COUNT)
 }

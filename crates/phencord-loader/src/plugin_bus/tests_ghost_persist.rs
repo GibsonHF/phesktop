@@ -1,16 +1,19 @@
 use std::sync::atomic::Ordering;
 use std::sync::{MutexGuard, PoisonError};
 
-use super::super::ghost_keep::{clear, replace};
+use super::super::ghost_keep::{clear, replace, ROW_ID_OFFSET};
 use super::{
     restore_stashed_ghosts, stash_kept_ghosts, GhostRecord, RESERVE, STASH, STASHED,
-    ROW_MESSAGE_ID_OFFSET,
 };
 
+const ROW_MESSAGE_ID_OFFSET: usize = 0x808;
+
 fn lock() -> MutexGuard<'static, ()> {
-    crate::plugins::api::THEME_TEST_LOCK
+    let guard = crate::plugins::api::THEME_TEST_LOCK
         .lock()
-        .unwrap_or_else(PoisonError::into_inner)
+        .unwrap_or_else(PoisonError::into_inner);
+    ROW_ID_OFFSET.store(ROW_MESSAGE_ID_OFFSET, Ordering::Release);
+    guard
 }
 
 const ANCHOR_ID: u64 = 900;

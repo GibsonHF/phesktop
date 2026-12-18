@@ -225,8 +225,8 @@ pub(crate) fn resolve_real_call(img: &BinaryImage<'_>, target: u64) -> Option<u6
 pub fn locate_settings_from_refs(
     img: &BinaryImage<'_>,
     desktop_phoenix_vas: &HashSet<u64>,
-    privacy_vas: &HashSet<u64>,
-    notif_vas: &HashSet<u64>,
+    family_loading_vas: &HashSet<u64>,
+    accessibility_loading_vas: &HashSet<u64>,
     logout_vas: &HashSet<u64>,
     lang_time_vas: &HashSet<u64>,
     nav_overlay_vas: &HashSet<u64>,
@@ -235,8 +235,8 @@ pub fn locate_settings_from_refs(
     refs: &[CodeRef],
 ) -> Result<SettingsSigs, String> {
     let mut dp_funcs = BTreeSet::new();
-    let mut privacy_funcs = HashSet::new();
-    let mut notif_funcs = HashSet::new();
+    let mut family_funcs = HashSet::new();
+    let mut accessibility_funcs = HashSet::new();
     let mut logout_funcs = BTreeSet::new();
     let mut lang_funcs = HashSet::new();
 
@@ -247,11 +247,11 @@ pub fn locate_settings_from_refs(
         if desktop_phoenix_vas.contains(&r.target_va) {
             dp_funcs.insert(range.start);
         }
-        if privacy_vas.contains(&r.target_va) {
-            privacy_funcs.insert(range.start);
+        if family_loading_vas.contains(&r.target_va) {
+            family_funcs.insert(range.start);
         }
-        if notif_vas.contains(&r.target_va) {
-            notif_funcs.insert(range.start);
+        if accessibility_loading_vas.contains(&r.target_va) {
+            accessibility_funcs.insert(range.start);
         }
         if logout_vas.contains(&r.target_va) {
             logout_funcs.insert(range.start);
@@ -263,12 +263,12 @@ pub fn locate_settings_from_refs(
 
     let visibility_guards = locate_visibility_guards(img);
 
-    // 1. `host::section` (`privacy-loading` + `notifications-loading`, or sole `privacy-loading` in 2.0.101686).
-    let section_va = privacy_funcs
-        .intersection(&notif_funcs)
+    // 1. `host::section` (`family-center-loading` + `accessibility-loading`).
+    let section_va = family_funcs
+        .intersection(&accessibility_funcs)
         .copied()
         .next()
-        .or_else(|| (privacy_funcs.len() == 1).then(|| *privacy_funcs.iter().next().unwrap()));
+        .or_else(|| (family_funcs.len() == 1).then(|| *family_funcs.iter().next().unwrap()));
     let page_offset = section_va.and_then(|va| {
         let steps = func_decode::decode_func_at(img, va);
         steps.iter().take(96).find_map(|s| match s.op {

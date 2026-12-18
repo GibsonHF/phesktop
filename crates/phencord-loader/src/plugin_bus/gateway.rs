@@ -2,11 +2,13 @@
 
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::atomic::Ordering;
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+use std::sync::{PoisonError, RwLock};
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 use phencord_hook::x64::MidContext;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-use phencord_sigscan::GATEWAY_EVENT_CLIENT_SLOT;
+use phencord_sigscan::{EventReg, GatewayEventLayout};
 
 use super::{ACTIVE_ACCOUNTS, ACTIVE_GATEWAY, ORIG_GATEWAY_DISPATCH};
 
@@ -233,20 +235,51 @@ fn observe_gateway_event(
 }
 
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+pub(super) static GATEWAY_EVENT_LAYOUT: RwLock<Option<GatewayEventLayout>> = RwLock::new(None);
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn event_reg(ctx: &MidContext, reg: EventReg) -> u64 {
+    match reg {
+        EventReg::Rbx => ctx.rbx,
+        EventReg::R12 => ctx.r12,
+        EventReg::R13 => ctx.r13,
+        EventReg::R14 => ctx.r14,
+        EventReg::R15 => ctx.r15,
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn clear_event_reg(ctx: &mut MidContext, reg: EventReg) {
+    match reg {
+        EventReg::Rbx => ctx.rbx = 0,
+        EventReg::R12 => ctx.r12 = 0,
+        EventReg::R13 => ctx.r13 = 0,
+        EventReg::R14 => ctx.r14 = 0,
+        EventReg::R15 => ctx.r15 = 0,
+    }
+}
+
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 pub(super) extern "sysv64" fn gateway_event_hook(ctx: &mut MidContext) {
-    let event_ptr = ctx.r13 as *const u8;
-    let event_len = ctx.r14 as usize;
+    let layout = *GATEWAY_EVENT_LAYOUT
+        .read()
+        .unwrap_or_else(PoisonError::into_inner);
+    let Some(layout) = layout else {
+        return;
+    };
+    let event_ptr = event_reg(ctx, layout.name_ptr) as *const u8;
+    let event_len = event_reg(ctx, layout.name_len) as usize;
     let payload_ptr = ctx.rax as *const u8;
     let payload_len = ctx.rdx as usize;
     // SAFETY: the hook fires inside the host frame, so the client pointer slot lies in readable stack.
-    let state = unsafe { *((ctx.rsp() + GATEWAY_EVENT_CLIENT_SLOT) as *const usize) };
+    let state = unsafe { *((ctx.rsp() + layout.client_slot) as *const usize) };
     let kept = panic::catch_unwind(AssertUnwindSafe(|| {
         ACTIVE_GATEWAY.load(Ordering::Relaxed)
             && kept_message_delete(state, event_ptr, event_len, payload_ptr, payload_len)
     }))
     .unwrap_or(false);
     if kept {
-        ctx.rbx = 0;
+        clear_event_reg(ctx, layout.observer_count);
         return;
     }
     observe_gateway_event(state, event_ptr, event_len, payload_ptr, payload_len);

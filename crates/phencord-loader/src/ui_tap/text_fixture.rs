@@ -20,6 +20,7 @@ unsafe extern "C" fn no_interactivity(_: *mut u8) -> *mut u8 {
 static TEST_SYMS: TapSyms = TapSyms {
     div_layout: 0,
     text_model: None,
+    text_runs_off: 0xd8,
     div_interactivity: no_interactivity,
     element_id_off: 0,
     style_off: 0,

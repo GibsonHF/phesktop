@@ -12,6 +12,7 @@ pub(super) const MAX_ITEMS: usize = 16_384;
 const GROUP_WIDTH: usize = 16;
 const TABLE_HEADER_BYTES: usize = 0x20;
 const INDEX_MAP_HEADER_BYTES: usize = 0x38;
+const INDEX_MAP_ENTRIES_OFF: usize = 8;
 const MAX_INDEX_ENTRIES: usize = 1 << 22;
 
 static DIRECT_READS: AtomicBool = AtomicBool::new(!cfg!(target_os = "linux"));
@@ -250,17 +251,19 @@ pub(super) fn scan_raw_table(tab: usize, stride: usize, mut visit: impl FnMut(us
     }
 }
 
-/// Validated header of Discord's `ChannelMap` (`{ cap, entries, len, ctrl, mask, growth, items }`).
+/// Validated header of Discord's `ChannelMap` (`{ cap, entries, len, ctrl, mask, growth, items }`,
+/// starting `entries_off - 8` bytes into the map).
 pub(super) struct IndexMapView {
     pub(super) entries: usize,
     pub(super) len: usize,
 }
 
-pub(super) fn index_map(map: usize) -> Option<IndexMapView> {
+pub(super) fn index_map(map: usize, entries_off: usize) -> Option<IndexMapView> {
+    let header = map.checked_add(entries_off.checked_sub(INDEX_MAP_ENTRIES_OFF)?)?;
     if !is_plausible_ptr(map, 8) {
         return None;
     }
-    let raw = read_bytes(map, INDEX_MAP_HEADER_BYTES)?;
+    let raw = read_bytes(header, INDEX_MAP_HEADER_BYTES)?;
     let snap = Snap(&raw);
     let (cap, entries, len) = (snap.usize(0), snap.usize(8), snap.usize(16));
     let (ctrl, mask, items) = (snap.usize(0x18), snap.usize(0x20), snap.usize(0x30));

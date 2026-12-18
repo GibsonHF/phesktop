@@ -17,6 +17,7 @@ use crate::locate::find_code_refs;
 use super::find_location_slots_by_file;
 use super::ops_vtable::locate_op_via_poll_vtable;
 use super::rest::{follow_stubs, resolved_calls};
+use super::ops_layout::{guild_future_layout, FutureLayout};
 use super::shapes::{batch_callers, has_normal_return, only, size, unwrap_reg_shuffle_stub};
 use super::{Func, Funcs};
 
@@ -40,6 +41,11 @@ pub struct OpsActionSigs {
     pub mark_guilds_read_detach_rva: Option<u64>,
     /// Byte size of the `mark_guilds_read` future state machine (`0x48`, read from `dyn Future` vtable).
     pub mark_guilds_read_fut_size: Option<usize>,
+    /// Guard wrapper `W(out, &Arc<Client>, &inner)` Discord's click handler runs on the inner
+    /// future before `spawn` (`2.0.101989+`); `None` when the future is passed to `spawn` as built.
+    pub mark_guilds_read_wrap_rva: Option<u64>,
+    /// Byte size of the inner `mark_guilds_read` future `wrap` consumes (only with `wrap`).
+    pub mark_guilds_read_inner_size: Option<usize>,
     /// `pick_status(17, 756, &Shared, status, &label, duration, &mut App)`.
     pub pick_status_rva: Option<u64>,
     /// `status_label(out 0x28, status: u8, is_mobile: u8)` building Discord's exact i18n label.
@@ -161,8 +167,21 @@ impl OpsAnchors {
                 &rail_funcs,
                 &self.rail_menus,
                 guild_poll_va,
-                0x30..=0x100,
+                0x30..=0x200,
             );
+        let guilds_layout = mark_guilds_read_spawn_rva
+            .zip(mark_guilds_read_fut_size)
+            .and_then(|(rva, fut_size)| {
+                guild_future_layout(img, img.base_va.wrapping_add(rva), fut_size)
+            });
+        let proven = guilds_layout.is_some();
+        let (mark_guilds_read_wrap_rva, mark_guilds_read_inner_size) = match guilds_layout {
+            Some(FutureLayout::Wrapped { wrap_va, inner_size }) => {
+                (Some(img.va_to_rva(wrap_va)), Some(inner_size))
+            }
+            _ => (None, None),
+        };
+        let keep = |v: Option<u64>| v.filter(|_| proven);
 
         let status_label_rva =
             intersect_only(&funcs(&self.status_online_mobile), &funcs(&self.status_invisible))
@@ -183,9 +202,11 @@ impl OpsAnchors {
             mark_channel_read_spawn_rva,
             mark_channel_read_detach_rva,
             mark_channel_read_fut_size,
-            mark_guilds_read_spawn_rva,
-            mark_guilds_read_detach_rva,
-            mark_guilds_read_fut_size,
+            mark_guilds_read_spawn_rva: keep(mark_guilds_read_spawn_rva),
+            mark_guilds_read_detach_rva: keep(mark_guilds_read_detach_rva),
+            mark_guilds_read_fut_size: mark_guilds_read_fut_size.filter(|_| proven),
+            mark_guilds_read_wrap_rva,
+            mark_guilds_read_inner_size,
             pick_status_rva,
             status_label_rva,
         }

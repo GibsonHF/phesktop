@@ -21,6 +21,7 @@ unsafe extern "C" fn embedded_inter(div: *mut u8) -> *mut u8 {
 static SYMS: TapSyms = TapSyms {
     div_layout: 0,
     text_model: None,
+    text_runs_off: 0xd8,
     div_interactivity: embedded_inter,
     element_id_off: 0,
     style_off: 0,

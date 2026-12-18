@@ -371,15 +371,17 @@ unsafe extern "C-unwind" fn guild_menu_items_detour(
 unsafe extern "C-unwind" fn channel_menu_items_detour(
     out: *mut u8,
     channel_id: u64,
-    flag: usize,
-    ctx: usize,
+    a3: usize,
+    a4: usize,
+    a5: usize,
+    a6: usize,
 ) -> *mut u8 {
     record_channel_target(channel_id);
-    type FnTy = unsafe extern "C-unwind" fn(*mut u8, u64, usize, usize) -> *mut u8;
+    type FnTy = unsafe extern "C-unwind" fn(*mut u8, u64, usize, usize, usize, usize) -> *mut u8;
     // SAFETY: trampoline published before hook installation.
     unsafe {
         let orig: FnTy = std::mem::transmute(ORIG_CHANNEL_MENU_ITEMS.load(Ordering::Acquire));
-        orig(out, channel_id, flag, ctx)
+        orig(out, channel_id, a3, a4, a5, a6)
     }
 }
 

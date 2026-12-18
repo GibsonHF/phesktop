@@ -58,6 +58,7 @@ type DivInteractivityFn = unsafe extern "C" fn(*mut u8) -> *mut u8;
 pub(crate) struct TapSyms {
     div_layout: usize,
     text_model: Option<usize>,
+    text_runs_off: usize,
     div_interactivity: DivInteractivityFn,
     element_id_off: usize,
     style_off: usize,
@@ -124,9 +125,11 @@ pub unsafe fn init(base_live: usize, sigs: &GpuiSigs) {
     } else {
         None
     };
+    let text_model = t.text_model_rva.zip(t.text_model_runs_off);
     let _ = SYMS.set(TapSyms {
         div_layout: at(t.div_layout_rva),
-        text_model: t.text_model_rva.map(at),
+        text_model: text_model.map(|(rva, _)| at(rva)),
+        text_runs_off: text_model.map_or(0, |(_, runs_off)| runs_off),
         // SAFETY: `inter_rva` is the verified `Div::interactivity` accessor.
         div_interactivity: unsafe {
             std::mem::transmute::<usize, DivInteractivityFn>(at(inter_rva))

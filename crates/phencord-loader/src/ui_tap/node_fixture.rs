@@ -68,6 +68,7 @@ unsafe extern "C" fn dummy_hovered(_: *const c_void, _: *mut c_void) -> u8 {
 static NODE_TEST_SYMS: TapSyms = TapSyms {
     div_layout: 0,
     text_model: None,
+    text_runs_off: 0xd8,
     div_interactivity: dummy_inter,
     element_id_off: INTER_ELEMENT_ID_OFF,
     style_off: INTER_STYLE_OFF,

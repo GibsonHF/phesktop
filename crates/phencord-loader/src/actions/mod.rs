@@ -34,6 +34,8 @@ mod tests_ffi_workspace;
 #[cfg(test)]
 pub(crate) mod tests_store;
 #[cfg(test)]
+mod tests_guilds_future;
+#[cfg(test)]
 mod tests_store_extra;
 #[cfg(test)]
 mod tests_store_ffi;
