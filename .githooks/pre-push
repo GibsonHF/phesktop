@@ -1,0 +1,7 @@
+#!/bin/sh
+# Validates current branch name before pushing to a remote.
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel)"
+BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+exec "$ROOT/scripts/check-git-conventions.sh" branch "$BRANCH"

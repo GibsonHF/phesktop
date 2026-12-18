@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:;" />
+<title>Phencord Installer</title>
+<style>
+__PHENCORD_INSTALLER_CSS__
+</style>
+</head>
+<body>
+  <div class="header">
+    <img class="app-icon" id="appIcon" alt="Phencord" src="__PHENCORD_ICON_DATA_URI__" />
+    <div class="header-text">
+      <h1 class="title">Phencord Installer</h1>
+      <div class="meta-row" id="metaRow">
+        <span id="installerVer">Installer v0.1.0</span>
+        <span class="sep">|</span>
+        <span id="releaseStatus">Checking latest Phencord build...</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="install-card">
+    <div class="card-head">
+      <h2 class="card-title">Select a Discord Phoenix Install</h2>
+      <button class="btn-secondary" id="refreshBtn">Refresh</button>
+    </div>
+    <div class="install-list" id="installList">
+      <div class="empty-note">Scanning for Discord Phoenix installations...</div>
+    </div>
+  </div>
+
+  <div class="action-bar">
+    <button class="accent-btn btn-green" id="installBtn">Install</button>
+    <button class="accent-btn btn-blue" id="repairBtn">Reinstall / Repair</button>
+    <button class="accent-btn btn-red" id="uninstallBtn">Uninstall</button>
+    <button class="accent-btn btn-aqua" id="phoenixBtn">Download Phoenix</button>
+  </div>
+
+  <div class="footer">
+    <button class="footer-link" id="sigscanLink">Check Compatibility</button>
+    <span class="sep">|</span>
+    <button class="footer-link" id="launchLink">Launch Phencord</button>
+    <span class="sep">|</span>
+    <button class="footer-link" id="safeLink">Launch Safe Mode</button>
+  </div>
+
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal">
+      <div style="display:flex;align-items:center;gap:10px">
+        <div class="spinner" id="modalSpinner" style="display:none"></div>
+        <h3 class="modal-title" id="modalTitle">Working...</h3>
+      </div>
+      <p class="modal-msg" id="modalMsg"></p>
+      <pre class="modal-extra" id="modalExtra" style="display:none"></pre>
+      <div class="modal-actions" id="modalActions"></div>
+    </div>
+  </div>
+
+<script>
+__PHENCORD_INSTALLER_JS__
+</script>
+</body>
+</html>

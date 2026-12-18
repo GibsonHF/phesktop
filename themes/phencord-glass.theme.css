@@ -1,0 +1,19 @@
+/**
+ * @name Phencord Glass
+ * @author GibsonHF
+ * @description Starter translucent theme with custom wallpaper backdrop support
+ * @version 0.1.0
+ */
+:root {
+  --phencord-bg-image: "";
+  --phencord-bg-opacity: 0.72;
+  --phencord-bg-dim: 0.35;
+  --phencord-bg-blur: 10;
+  --phencord-bg-fit: "cover";
+
+  --background-primary: rgba(18, 20, 28, 0.68);
+  --background-secondary: rgba(14, 16, 24, 0.74);
+  --background-tertiary: rgba(10, 12, 18, 0.82);
+  --background-floating: rgba(20, 22, 32, 0.90);
+  --brand-500: #7c5cff;
+}

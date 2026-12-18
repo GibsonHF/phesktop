@@ -1,0 +1,19 @@
+[package]
+name = "phencord-launcher"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "phencord"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+memchr.workspace = true
+phencord-common.workspace = true
+phencord-sigscan = { workspace = true, features = ["all-targets"] }
+phencord-updater = { workspace = true, features = ["phoenix-download"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true

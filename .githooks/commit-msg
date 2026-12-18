@@ -1,0 +1,6 @@
+#!/bin/sh
+# Validates commit messages against Conventional Commits v1.0.0.
+set -eu
+
+ROOT="$(git rev-parse --show-toplevel)"
+exec "$ROOT/scripts/check-git-conventions.sh" commit-msg "$1"

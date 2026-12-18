@@ -1,0 +1,22 @@
+[package]
+name = "phencord-sigscan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[features]
+default = []
+all-targets = ["dep:iced-x86"]
+
+[dependencies]
+anyhow.workspace = true
+memchr.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+iced-x86 = { workspace = true, optional = true }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+iced-x86.workspace = true
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libc.workspace = true
