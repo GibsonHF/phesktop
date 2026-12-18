@@ -1,0 +1,42 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    name: linux-x86_64
+    runs-on: ubuntu-22.04
+    env:
+      PHENCORD_BUILD_CHANNEL: beta
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the workspace version
+        run: |
+          VERSION="$(awk -F'"' '/^\[workspace\.package\]/{in_pkg=1; next} /^\[/{in_pkg=0} in_pkg && /^version[[:space:]]*=/{print $2; exit}' Cargo.toml)"
+          test "v$VERSION" = "$GITHUB_REF_NAME"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: release-linux
+      - name: Run tests
+        run: cargo test --release -p phencord-sigscan -p phencord-updater -p phencord-loader -p phencord-launcher
+      - name: Build
+        run: PHENCORD_BUILD_COMMIT="${GITHUB_SHA::7}" cargo build --release -p phencord-loader -p phencord-launcher
+      - name: Package
+        run: |
+          mkdir dist
+          tar -czf dist/phencord-linux-x86_64.tar.gz -C target/release phencord libphencord.so
+          cd dist && sha256sum phencord-linux-x86_64.tar.gz > checksums.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch --force origin "refs/tags/$GITHUB_REF_NAME:refs/tags/$GITHUB_REF_NAME"
+          git tag -l --format='%(contents)' "$GITHUB_REF_NAME" > notes.md
+          gh release create "$GITHUB_REF_NAME" dist/* --title "Phesktop $GITHUB_REF_NAME" --notes-file notes.md --verify-tag

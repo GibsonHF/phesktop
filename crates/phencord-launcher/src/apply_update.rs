@@ -294,7 +294,23 @@ fn swap_binary_file(src: &Path, dst: &Path, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-fn relaunch_target(target: &Path) -> Result<()> {
+#[cfg(all(unix, not(target_os = "macos")))]
+fn relaunch_command(target: &Path, loader: &Path, launcher: &Path) -> Command {
+    let is_binary =
+        fs::read(target).is_ok_and(|bytes| validate_binary_magic(&bytes, ArchiveTarget::Linux).is_ok());
+    if !is_binary {
+        return Command::new(target);
+    }
+    let mut cmd = Command::new(launcher);
+    cmd.args(["run", "--app"]).arg(target).arg("--dylib").arg(loader);
+    cmd
+}
+
+fn relaunch_target(
+    target: &Path,
+    #[cfg_attr(any(target_os = "macos", windows), allow(unused_variables))] loader: &Path,
+    #[cfg_attr(any(target_os = "macos", windows), allow(unused_variables))] launcher: &Path,
+) -> Result<()> {
     if !target.exists() {
         bail!("relaunch target does not exist: {}", target.display());
     }
@@ -338,7 +354,7 @@ fn relaunch_target(target: &Path) -> Result<()> {
 
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        Command::new(target)
+        relaunch_command(target, loader, launcher)
             .env_remove("PHENCORD_SAFE_MODE")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -378,5 +394,35 @@ pub(crate) fn cmd_apply_update(args: &[String]) -> Result<()> {
         }
     }
 
-    relaunch_target(&parsed.relaunch)
+    let launcher = match parsed.launcher_dst {
+        Some(path) => path,
+        None => std::env::current_exe().context("could not resolve the running launcher")?,
+    };
+    relaunch_target(&parsed.relaunch, &parsed.dst, &launcher)
+}
+
+#[cfg(all(test, unix, not(target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plain_discord_binary_is_relaunched_through_the_launcher() {
+        let target = std::env::current_exe().unwrap();
+        let cmd = relaunch_command(&target, Path::new("/opt/libphencord.so"), Path::new("/opt/phencord"));
+        assert_eq!(cmd.get_program(), "/opt/phencord");
+        let args: Vec<_> = cmd.get_args().collect();
+        assert_eq!(args[..2], ["run", "--app"]);
+        assert_eq!(args[2], target.as_os_str());
+        assert_eq!(args[3..], ["--dylib", "/opt/libphencord.so"]);
+    }
+
+    #[test]
+    fn a_wrapper_script_is_relaunched_directly() {
+        let script = std::env::temp_dir().join(format!("phencord-wrapper-{}", std::process::id()));
+        fs::write(&script, "#!/bin/sh\n").unwrap();
+        let cmd = relaunch_command(&script, Path::new("/opt/libphencord.so"), Path::new("/opt/phencord"));
+        assert_eq!(cmd.get_program(), script.as_os_str());
+        assert_eq!(cmd.get_args().count(), 0);
+        fs::remove_file(&script).unwrap();
+    }
 }

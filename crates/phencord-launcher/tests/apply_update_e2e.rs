@@ -72,13 +72,12 @@ fn create_marker_relaunch_script(root: &Path, name: &str, marker: &Path) -> Path
 }
 
 #[test]
-fn apply_update_and_update_refuse_on_upstream_default_repo() {
-    for args in [["apply-update", "--help"], ["update", "--check"]] {
-        let out = phencord_cmd_with_repo(None).args(args).output().unwrap();
-        assert!(!out.status.success(), "{args:?} must fail on a local build");
-        let stderr = String::from_utf8_lossy(&out.stderr);
-        assert!(stderr.contains("locally built"), "{stderr}");
-    }
+fn apply_update_is_available_on_the_default_repo() {
+    let out = phencord_cmd_with_repo(None)
+        .args(["apply-update", "--help"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "the default repo must allow updates");
 }
 
 #[test]

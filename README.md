@@ -56,13 +56,13 @@ Phesktop is a native mod loader for Phoenix built around two goals:
 - `phencord import-vesktop` brings your enabled plugins, their settings, QuickCSS and online themes over from Vesktop.
 - `phencord install-desktop` creates an application-menu entry (and optional autostart entry) for the modded client.
 - `.theme.css` themes and QuickCSS are applied onto Phoenix's `ManaTheme` colour table with hot reload.
-- Conservative defaults: no auto-update, no Nitro spoofing, no access-gate bypass. See [Design stance](#design-stance).
+- Conservative defaults: no automatic updates, no Nitro spoofing, no access-gate bypass. See [Design stance](#design-stance).
 
 ### Design stance
 
 Phesktop aims to be a legitimate-use mod and ships with these defaults:
 
-- **No self-update.** `updates.auto_check` is `false`, and a build whose `updates.github_repo` points at the default repository refuses to self-update at all (`phencord update` prints a notice and exits with an error). Nothing contacts GitHub unless you ask it to.
+- **No automatic updates.** `updates.auto_check` is `false`, so nothing contacts GitHub until you click "Check for Updates" or run `phencord update`. An update installs only when you click "Update & Restart", and its SHA-256 is verified first.
 - **No Nitro spoofing.** FakeNitro exists in the tree but is **off by default**, and the Vesktop importer forces it back off even if you had it on in Vencord.
 - **No access-gate bypass.** The `_core/accessGate` plugin is controlled by `access_gate_bypass`, which defaults to `false` and is also forced to `false` by the importer.
 - **No third-party API keys.** Phesktop does not ship credentials for any outside service.
@@ -193,7 +193,7 @@ Remove it again with `phencord uninstall-desktop`, which deletes the entry, auto
 | `phencord install-desktop [...]` / `uninstall-desktop` | Create or remove the launcher entry |
 | `phencord init` | Create the data directory, a default `config.json` and a sample theme |
 | `phencord install [--app <path>] [--dylib <path>]` / `uninstall` | Alternative mode: wrap the Phoenix binary with an `LD_PRELOAD` launcher (original kept as `.phencord-orig`) instead of injecting at launch time. Not needed for the workflow above. |
-| `phencord update [--channel <beta\|nightly>]` | GitHub release check. Disabled while `updates.github_repo` is the default repository. |
+| `phencord update [--channel <beta\|nightly>]` | Check GitHub for a newer Phesktop release. Install it from the Updater page in Discord |
 
 `phencord --help` prints the same list.
 
@@ -423,6 +423,13 @@ If something broke, please open an issue that includes:
 - the relevant lines of `~/.local/share/phencord/logs/phencord.log` (look for `sigscan`).
 
 Do not paste messages, tokens or user data from the log.
+
+### Updating both
+
+Update Phesktop first, then Phoenix. A newer Phoenix on an older Phesktop can lose plugins or crash.
+
+1. In Discord, open User Settings, go to the Phencord Updater page, click "Check for Updates" and then "Update & Restart". Version 0.1.0 cannot update itself, so download `phencord-linux-x86_64.tar.gz` from the [latest release](https://github.com/GibsonHF/phesktop/releases/latest) or rebuild from source once.
+2. Close Discord and run `phencord update-phoenix`.
 
 Phesktop never updates Phoenix behind your back. Use `phencord update-phoenix --check` when you want to know whether Discord has published a newer build. Be aware that moving to a newer Phoenix than the one Phesktop was last tested on can lose features until the signatures catch up.
 

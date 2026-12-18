@@ -12,7 +12,7 @@ use std::sync::{OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
 
-pub use policy::{github_updates_enabled, LOCAL_BUILD_NOTICE, UPSTREAM_REPO};
+pub use policy::{github_updates_enabled, LOCAL_BUILD_NOTICE};
 pub use archive::{
     extract_release_archive, extract_release_archive_for_target, validate_binary_magic,
     ArchiveTarget, ExtractedUpdate,

@@ -14,12 +14,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 license = "MIT"
 
 [workspace.metadata.phencord]
-phoenix_version = "2.0.101686"
+phoenix_version = "2.0.101989"
 
 [workspace.dependencies]
 aes = "0.8"
