@@ -519,6 +519,7 @@ Do not open a public issue for a vulnerability. Report it privately through the 
 
 ## Credits
 
+- **[Phencord](https://github.com/aerosstube/phencord)** by [aerosstube](https://github.com/aerosstube) is the upstream project Phesktop is forked from. The loader, signature scanning, launcher and native settings UI all build on its codebase.
 - **[Vencord](https://github.com/Vendicated/Vencord)** and its contributors wrote the original plugins and ideas that the native plugins reimplement. Plugin authors are credited in each plugin's metadata.
 - **[Vesktop](https://github.com/Vencord/Vesktop)** is the client this project exists to replace for people who want to move to Phoenix, and the source of the settings format the importer reads.
 
