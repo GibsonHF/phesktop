@@ -231,9 +231,9 @@ pub(super) fn scan_fixture(
         &img,
         &anchors,
         &refs,
-        parse_name.map(&fn_va),
-        create_name.map(&fn_va),
-        sched_name.map(&fn_va),
+        parse_name.map(fn_va),
+        create_name.map(fn_va),
+        sched_name.map(fn_va),
     );
     let lookup_starts = starts;
     let lookup = move |name: &str| {
