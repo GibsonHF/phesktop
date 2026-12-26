@@ -49,6 +49,7 @@ mod symbols;
 #[cfg(test)]
 mod tests;
 mod ui_kit;
+mod ui_tooltip;
 
 use phencord_common::PhencordPaths;
 

@@ -118,6 +118,7 @@ pub(in crate::plugins) fn evaluate(
         && !platform.has_ui_thread_bridge()
         && !uses_discord_actions(spec.id)
         && !menus::uses_menu_or_motion_layout(spec.id)
+        && spec.id != "anonymiseFileNames"
     {
         push_unique(&mut os_missing, "UI-thread refresh support");
     }
@@ -249,7 +250,7 @@ pub(in crate::plugins) fn evaluate(
 
     // Live UI tap requirements (`ircColors`, `hideAttachments`, `plainFolderIcon`,
     // `typingIndicator`, `typingTweaks`, `betterRoleDot`; `betterSearch` is handled in `menus`).
-    if caps.contains(HookCaps::UI) && spec.id != "betterSearch" {
+    if caps.contains(HookCaps::UI) && !matches!(spec.id, "anonymiseFileNames" | "betterSearch") {
         if !s.ui_tap_div {
             push_unique(&mut scan_missing, "the UI layout tap hook");
         }

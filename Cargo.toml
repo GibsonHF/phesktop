@@ -19,7 +19,7 @@ edition = "2021"
 license = "MIT"
 
 [workspace.metadata.phencord]
-phoenix_version = "2.0.101989"
+phoenix_version = "2.0.102204"
 
 [workspace.dependencies]
 aes = "0.8"

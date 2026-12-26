@@ -141,37 +141,45 @@ pub(super) fn apply_plugin_scan_rules(
                 push_unique(scan_missing, "the Discord clipboard and toast action hooks");
             }
         }
-        "anonymiseFileNames" => match (s.outgoing_message, s.upload_slot_rename) {
-            (false, false) => {
-                push_unique(scan_missing, "the outgoing message and upload-slot hooks");
-            }
-            (true, false) => {
+        "anonymiseFileNames" => {
+            if !s.upload_toggle {
                 partial_notes.push(
-                    "The upload-slot rename hook was not found, so filenames are anonymized only on message send."
-                        .to_owned(),
-                );
-                if !s.forum_post_to_value {
-                    partial_notes.push(
-                        "The forum post serializer hook was not found, so new forum post attachments are not anonymized on send."
-                            .to_owned(),
-                    );
-                }
-            }
-            (false, true) => {
-                partial_notes.push(
-                    "The outgoing message hook was not found, so filenames are anonymized only at upload-slot creation."
+                    "The attachment tray toggle was not found, so every upload follows Anonymise By Default."
                         .to_owned(),
                 );
             }
-            (true, true) => {
-                if !s.forum_post_to_value {
+            match (s.outgoing_message, s.upload_slot_rename) {
+                (false, false) => {
+                    push_unique(scan_missing, "the outgoing message and upload-slot hooks");
+                }
+                (true, false) => {
                     partial_notes.push(
-                        "The forum post serializer hook was not found, so new forum post attachments are not anonymized on send."
+                        "The upload-slot rename hook was not found, so filenames are anonymized only on message send."
+                            .to_owned(),
+                    );
+                    if !s.forum_post_to_value {
+                        partial_notes.push(
+                            "The forum post serializer hook was not found, so new forum post attachments are not anonymized on send."
+                                .to_owned(),
+                        );
+                    }
+                }
+                (false, true) => {
+                    partial_notes.push(
+                        "The outgoing message hook was not found, so filenames are anonymized only at upload-slot creation."
                             .to_owned(),
                     );
                 }
+                (true, true) => {
+                    if !s.forum_post_to_value {
+                        partial_notes.push(
+                            "The forum post serializer hook was not found, so new forum post attachments are not anonymized on send."
+                                .to_owned(),
+                        );
+                    }
+                }
             }
-        },
+        }
         "autoDndWhilePlaying.discordDesktop" if !s.actions_set_status => {
             push_unique(scan_missing, "the Discord status action hooks");
         }

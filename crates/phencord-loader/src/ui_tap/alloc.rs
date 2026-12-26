@@ -83,6 +83,19 @@ pub(super) fn box_value<T: Copy>(value: T) -> Option<*mut u8> {
     Some(p)
 }
 
+/// # Safety
+/// `src` must be readable for `size` bytes.
+pub(crate) unsafe fn owned_copy(src: *const u8, size: usize) -> Option<*mut u8> {
+    let p = alloc_bytes(size, 8)?;
+    unsafe { p.copy_from_nonoverlapping(src, size) };
+    Some(p)
+}
+
+#[cfg(test)]
+pub(crate) unsafe fn free_bytes(p: *mut u8, size: usize, align: usize) {
+    unsafe { dealloc(p, size, align) };
+}
+
 /// Size of `ArcInner<str>` for `len` bytes of text, as `Arc<str>` computes it when it frees.
 const fn arc_str_size(len: usize) -> usize {
     (COUNTS + len).next_multiple_of(8)

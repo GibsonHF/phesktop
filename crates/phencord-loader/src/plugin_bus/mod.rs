@@ -27,6 +27,8 @@ mod install_plugin_hooks;
 pub(crate) mod invites_paused;
 mod mac_notifications;
 mod message_gates;
+mod upload_report;
+mod upload_spawn;
 mod messages;
 mod gateway;
 mod presence;

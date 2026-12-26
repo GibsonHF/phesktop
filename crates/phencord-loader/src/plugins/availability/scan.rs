@@ -79,6 +79,7 @@ pub struct ScanAvailability {
     pub better_folders: bool,
     pub forum_post_to_value: bool,
     pub upload_slot_rename: bool,
+    pub upload_toggle: bool,
 }
 
 impl ScanAvailability {
@@ -189,6 +190,9 @@ impl ScanAvailability {
             out.upload_slot_rename = ph
                 .message_gates
                 .has_upload_slot_rename_with_alloc(out.ui_tap_div);
+            out.upload_toggle = out.upload_slot_rename
+                && out.ui_tap_div
+                && ph.message_gates.upload_id_off.is_some();
         }
         if let Ok(act) = &report.actions {
             out.actions_view_raw = crate::actions::has_view_raw_sigs(act);
@@ -252,6 +256,7 @@ impl ScanAvailability {
             actions_composer_text: true, menus_pipeline1: true, menus_pipeline2: true,
             search_serializer: true, motion_fade: true, actions_fetch_attachment: true,
             jump_gate: true, forum_post_to_value: true, upload_slot_rename: true,
+            upload_toggle: true,
             invites_paused: true,
             better_folders: true,
         }

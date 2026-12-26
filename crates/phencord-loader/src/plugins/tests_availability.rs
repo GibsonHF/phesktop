@@ -260,6 +260,8 @@ pub(super) fn sample_scan_report_full() -> ScanReport {
                 upload_slot_req_rva: Some(0x640),
                 upload_slot_req_alt_rva: Some(0x644),
                 upload_filename_off: Some(0x1e8),
+                upload_id_off: Some(0x400),
+                upload_spawn_rva: None,
                 upload_string_from_rva: Some(0x648),
                 upload_value_from_str_rva: Some(0x64c),
                 upload_map_insert_rva: Some(0x650),

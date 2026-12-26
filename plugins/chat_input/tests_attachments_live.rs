@@ -11,9 +11,9 @@ use crate::plugin_bus::composer_hooks::tests::DETOUR_TEST_LOCK;
 use crate::plugins::api::{HookCaps, NativePlugin, PluginContext, Ui, UiAction};
 use crate::plugins::tests_lifecycle::{base_config_matching_boot_fakenitro, TestEnvGuard};
 
-use super::attachments::{
+use super::anonymise_files::{
     anonymise_upload_filename, is_anonymise_file_names_active, reset_anonymise_state_for_tests,
-    slot_rename_key_count_for_tests, AnonymiseFileNames,
+    tracked_upload_count_for_tests, AnonymiseFileNames,
 };
 use super::copy_file_contents::{
     decode_copyable_text, match_attachment_for_row, CopyFileContents, ACTION_COPY_FILE_BASE,
@@ -109,11 +109,10 @@ fn anonymise_upload_slot_renames_and_matches_outgoing_and_forum_posts() {
         Some("image.txt")
     );
 
-    // Total unique keys in `slot_renames` remain bounded at 64 within TTL.
-    for i in 0..80 {
+    for i in 0..300 {
         let _ = anonymise_upload_filename(&format!("file_{i}.txt"));
     }
-    assert!(slot_rename_key_count_for_tests() <= 64);
+    assert!(tracked_upload_count_for_tests() <= 256);
 
     // anonymiseByDefault=false turns upload-slot rename into a no-op.
     cfg.set_plugin_setting("anonymiseFileNames", "anonymiseByDefault", Value::Bool(false));

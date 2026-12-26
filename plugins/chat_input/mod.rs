@@ -4,6 +4,8 @@
 //! anonymisation, reply mention suppression, masked URL unmasking, emoji/sticker helpers,
 //! quick reactions, super reaction tweaks, and keyboard/input hygiene.
 
+mod anonymise_files;
+mod anonymise_state;
 mod attachments;
 mod commands;
 mod composer_and_links;
@@ -21,13 +23,16 @@ mod super_reactions;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_anonymise_toggle;
+#[cfg(test)]
 mod tests_attachments_live;
 #[cfg(test)]
 mod tests_composer;
 
 use crate::plugins::api::NativePlugin;
 
-use self::attachments::{AddAttachments, AnonymiseFileNames, BetterUploadButton};
+use self::anonymise_files::AnonymiseFileNames;
+use self::attachments::{AddAttachments, BetterUploadButton};
 use self::commands::CustomCommands;
 use self::composer_and_links::{CharacterCounter, GifPaste, NoMaskedUrlPaste};
 use self::copy_file_contents::CopyFileContents;
@@ -40,7 +45,10 @@ use self::social_commands::{FriendInvites, QuickMention};
 use self::stickers_and_reactions::{GreetStickerPicker, MoreQuickReactions, StickerPaste};
 use self::super_reactions::SuperReactionTweaks;
 
-pub use self::attachments::{anonymise_upload_filename, is_anonymise_file_names_active};
+pub use self::anonymise_files::{
+    anonymise_upload_filename, is_anonymise_file_names_active, note_upload_spawn,
+    set_upload_toggle_ready,
+};
 #[allow(unused_imports)]
 pub use self::composer_and_links::{
     CharCountDiag, handle_gif_picker_url, is_gif_paste_active, is_no_masked_url_paste_active,
@@ -86,4 +94,11 @@ pub fn plugins() -> Vec<Box<dyn NativePlugin>> {
         Box::new(StickerPaste),
         Box::new(SuperReactionTweaks),
     ]
+}
+
+#[cfg(test)]
+pub(crate) mod anonymise_test_support {
+    pub(crate) use super::anonymise_files::{
+        reset_anonymise_state_for_tests, toggle_button, AnonymiseFileNames,
+    };
 }

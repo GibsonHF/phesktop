@@ -33,7 +33,11 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, RwLock};
 use phencord_hook::InlineHook;
 use phencord_sigscan::{GpuiSigs, StyleOffsets};
 
-pub(crate) use alloc::{owned_shared_string, rc_box};
+#[cfg(test)]
+pub(crate) use alloc::free_bytes;
+#[cfg(test)]
+pub(crate) use alloc::test_hooks::Guard as AllocGuard;
+pub(crate) use alloc::{owned_copy, owned_shared_string, rc_box};
 pub(crate) use listen::decode_click_event;
 pub use node::UiNode;
 #[cfg(test)]

@@ -244,7 +244,8 @@ impl Builder {
                     self.set_owned_label(&mut btn, tooltip);
                 }
                 self.set_click(&mut btn, plugin, *action)?;
-                self.push_button(self.raw_div(), btn)
+                let wrap = self.push_button(self.raw_div(), btn);
+                self.with_hover_tooltip(wrap, tooltip, *size)
             }
             Ui::IconTip {
                 icon,
@@ -269,7 +270,8 @@ impl Builder {
                 if icon.is_some() && self.sym.button_icon_only_off.is_some() {
                     self.set_owned_label(&mut btn, tooltip);
                 }
-                self.push_button(self.raw_div(), btn)
+                let wrap = self.push_button(self.raw_div(), btn);
+                self.with_hover_tooltip(wrap, tooltip, *size)
             }
             Ui::Image { url, size, radius } => {
                 if !url.starts_with("https://") {
@@ -358,7 +360,7 @@ impl Builder {
     }
 
     /// Like `push_str`, but the string belongs to Discord instead of Phencord's intern table.
-    fn push_owned_str(&self, mut parent: RawDiv, text: &str) -> Option<RawDiv> {
+    pub(super) fn push_owned_str(&self, mut parent: RawDiv, text: &str) -> Option<RawDiv> {
         let child_str = self.sym.div_child_str?;
         let ss = crate::ui_tap::owned_shared_string(text)?;
         let mut out = RawDiv::zeroed();

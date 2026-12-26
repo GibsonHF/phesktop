@@ -11,6 +11,7 @@ use crate::plugins::api::HookCaps;
 use super::install_plugin_hooks::attach_once;
 use super::messages::detour_forum_post_to_value;
 use super::retry::SyncOutcome;
+use super::upload_report::{report_rename_failure, RenameFailure};
 use super::{discord_alloc, ACTIVE_OUTGOING, DISCORD_ALLOC_FN, ORIG_PARSE_JSON_VALUE};
 
 /// Fast-path gate flag for `HookCaps::CLIENT_GATES` subscribers.
@@ -23,6 +24,7 @@ pub(super) static ORIG_UPLOAD_SLOT_REQ: AtomicUsize = AtomicUsize::new(0);
 pub(super) static ORIG_UPLOAD_SLOT_REQ_ALT: AtomicUsize = AtomicUsize::new(0);
 
 static UPLOAD_FILENAME_OFF: AtomicUsize = AtomicUsize::new(0);
+static UPLOAD_RENAME_LOGGED: AtomicBool = AtomicBool::new(false);
 static UPLOAD_STRING_FROM_FN: AtomicUsize = AtomicUsize::new(0);
 static UPLOAD_VALUE_FROM_STR_FN: AtomicUsize = AtomicUsize::new(0);
 static UPLOAD_MAP_INSERT_FN: AtomicUsize = AtomicUsize::new(0);
@@ -145,11 +147,16 @@ unsafe fn handle_upload_slot(
     let renamed = if crate::plugins::chat_input::is_anonymise_file_names_active() {
         panic::catch_unwind(AssertUnwindSafe(|| {
             // SAFETY: `attachment` is a live `&PendingUpload` borrowed for this call.
-            let orig_name = unsafe { read_attachment_filename(attachment) }?;
+            let Some(orig_name) = (unsafe { read_attachment_filename(attachment) }) else {
+                report_rename_failure(RenameFailure::UnreadableName);
+                return None;
+            };
             crate::plugins::chat_input::anonymise_upload_filename(&orig_name)
         }))
-        .ok()
-        .flatten()
+        .unwrap_or_else(|_| {
+            report_rename_failure(RenameFailure::Panicked);
+            None
+        })
     } else {
         None
     };
@@ -162,10 +169,19 @@ unsafe fn handle_upload_slot(
 
     if let Some(new_name) = renamed {
         if !sret.is_null() {
-            let _ = panic::catch_unwind(AssertUnwindSafe(|| {
+            let replaced = panic::catch_unwind(AssertUnwindSafe(|| {
                 // SAFETY: `orig` just initialized `sret` as a valid `serde_json::Map<String, Value>`.
-                unsafe { replace_map_filename(sret, &new_name) };
+                unsafe { replace_map_filename(sret, &new_name) }
             }));
+            match replaced {
+                Ok(Ok(())) => {
+                    if !UPLOAD_RENAME_LOGGED.swap(true, Ordering::AcqRel) {
+                        log::info!("anonymiseFileNames: renamed the first upload request");
+                    }
+                }
+                Ok(Err(failure)) => report_rename_failure(failure),
+                Err(_) => report_rename_failure(RenameFailure::Panicked),
+            }
         }
     }
     sret
@@ -175,7 +191,7 @@ unsafe fn handle_upload_slot(
 ///
 /// # Safety
 /// `attachment` must be a valid pointer to Discord's `PendingUpload` struct for this call.
-unsafe fn read_attachment_filename(attachment: *const u8) -> Option<String> {
+pub(super) unsafe fn read_attachment_filename(attachment: *const u8) -> Option<String> {
     let off = UPLOAD_FILENAME_OFF.load(Ordering::Acquire);
     if attachment.is_null() || (attachment as usize) < 0x10000 || off == 0 {
         return None;
@@ -224,13 +240,13 @@ pub(super) unsafe fn drop_displaced_insert_value(
 ///
 /// # Safety
 /// `map_ptr` must point to an initialized Discord `serde_json::Map<String, Value>` (`0x48` bytes).
-unsafe fn replace_map_filename(map_ptr: *mut u8, new_name: &str) {
+unsafe fn replace_map_filename(map_ptr: *mut u8, new_name: &str) -> Result<(), RenameFailure> {
     let str_from = UPLOAD_STRING_FROM_FN.load(Ordering::Acquire);
     let val_from_str = UPLOAD_VALUE_FROM_STR_FN.load(Ordering::Acquire);
     let map_insert = UPLOAD_MAP_INSERT_FN.load(Ordering::Acquire);
     let drop_opt_val = UPLOAD_DROP_OPT_VAL_FN.load(Ordering::Acquire);
     if val_from_str == 0 || map_insert == 0 || drop_opt_val == 0 {
-        return;
+        return Err(RenameFailure::MissingHelpers);
     }
     let insert_returns_full = UPLOAD_INSERT_RETURNS_FULL.load(Ordering::Acquire);
     let drop_is_bare_value = UPLOAD_DROP_IS_BARE_VALUE.load(Ordering::Acquire);
@@ -256,7 +272,7 @@ unsafe fn replace_map_filename(map_ptr: *mut u8, new_name: &str) {
             );
         } else {
             let Some(key_ptr) = discord_alloc(8, 1) else {
-                return;
+                return Err(RenameFailure::AllocFailed);
             };
             std::ptr::copy_nonoverlapping(b"filename".as_ptr(), key_ptr, 8);
             key_buf.0[0] = 8; // cap
@@ -284,6 +300,7 @@ unsafe fn replace_map_filename(map_ptr: *mut u8, new_name: &str) {
             drop_fn,
         );
     }
+    Ok(())
 }
 
 /// Calls an indirect-return (`sret`) function `(out, a0, a1)` matching x64 & AAPCS64 (`x8`).
@@ -400,6 +417,9 @@ pub(super) unsafe fn sync_message_gate_hooks(
         || (mg.upload_slot_req_alt_rva.is_some()
             && ORIG_UPLOAD_SLOT_REQ_ALT.load(Ordering::Acquire) == 0);
     let has_alloc = DISCORD_ALLOC_FN.load(Ordering::Acquire) != 0;
+    if want_upload_slot && !mg.has_upload_slot_rename_with_alloc(has_alloc) {
+        report_rename_failure(RenameFailure::NotLocated);
+    }
     if want_upload_slot && mg.has_upload_slot_rename_with_alloc(has_alloc) && need_upload_attach {
         if let (Some(off), Some(vf), Some(mi), Some(dp)) = (
             mg.upload_filename_off,
@@ -444,9 +464,22 @@ pub(super) unsafe fn sync_message_gate_hooks(
         if primary_ok {
             log::info!("plugin_bus: lazily attached upload-slot filename rename hooks");
         }
+        let all_attached = ORIG_UPLOAD_SLOT_REQ.load(Ordering::Acquire) != 0
+            && (mg.upload_slot_req_alt_rva.is_none()
+                || ORIG_UPLOAD_SLOT_REQ_ALT.load(Ordering::Acquire) != 0);
+        if !all_attached && !outcome.busy {
+            report_rename_failure(RenameFailure::NotAttached);
+        }
+        let spawn_ok = unsafe { super::upload_spawn::attach_upload_spawn(base_live, mg, outcome) };
+        crate::plugins::chat_input::set_upload_toggle_ready(all_attached && spawn_ok);
     }
 
     newly_attached
+}
+
+#[cfg(test)]
+pub(super) fn set_filename_off_for_tests(off: usize) {
+    UPLOAD_FILENAME_OFF.store(off, Ordering::Release);
 }
 
 #[cfg(test)]

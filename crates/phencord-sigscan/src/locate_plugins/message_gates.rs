@@ -12,6 +12,7 @@ use crate::func_decode::{decode_func_at, find_callers, func_calls, through_outli
 use crate::image::{BinaryImage, CodeRef};
 
 use super::upload_slots::locate_upload_slot_builders;
+use super::upload_tiles::{locate_upload_id_off, locate_upload_spawn};
 
 /// Line-free signatures for jump gates, forum post serialization, and upload-slot requests.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -31,6 +32,8 @@ pub struct MessageGateSigs {
     pub upload_slot_req_alt_rva: Option<u64>,
     /// Byte offset of `filename: String` inside the pending upload struct passed to upload-slot builders.
     pub upload_filename_off: Option<usize>,
+    pub upload_id_off: Option<usize>,
+    pub upload_spawn_rva: Option<u64>,
     /// Discord `String::from_str(out, ptr, len)` decoded from `upload_slot_req_rva`.
     pub upload_string_from_rva: Option<u64>,
     /// Discord `serde_json::Value::from_str(out, ptr, len)` decoded from `upload_slot_req_rva`.
@@ -86,6 +89,7 @@ pub(crate) struct MessageGateAnchors {
     upload_is_clip_vas: HashSet<u64>,
     upload_file_size_vas: HashSet<u64>,
     upload_filename_vas: HashSet<u64>,
+    upload_action_bar_vas: HashSet<u64>,
 }
 
 impl MessageGateAnchors {
@@ -105,6 +109,7 @@ impl MessageGateAnchors {
             upload_is_clip_vas: find(b"is_clip"),
             upload_file_size_vas: find(b"file_size"),
             upload_filename_vas: find(b"filename"),
+            upload_action_bar_vas: find(b"tile-action-bar"),
         }
     }
 
@@ -120,6 +125,7 @@ impl MessageGateAnchors {
         out.extend(&self.upload_is_clip_vas);
         out.extend(&self.upload_file_size_vas);
         out.extend(&self.upload_filename_vas);
+        out.extend(&self.upload_action_bar_vas);
     }
 }
 
@@ -136,6 +142,7 @@ pub(crate) fn locate_message_gates(
     let mut forum_att_funcs: BTreeSet<u64> = BTreeSet::new();
     let mut forum_ser_hits: BTreeMap<u64, u8> = BTreeMap::new();
     let mut upload_hits: BTreeMap<u64, u8> = BTreeMap::new();
+    let mut action_bar_funcs: BTreeSet<u64> = BTreeSet::new();
 
     for r in all_refs {
         let Some(range) = img.find_function(r.insn_va) else {
@@ -188,6 +195,9 @@ pub(crate) fn locate_message_gates(
         if ubit != 0 {
             *upload_hits.entry(range.start).or_insert(0) |= ubit;
         }
+        if anchors.upload_action_bar_vas.contains(&r.target_va) {
+            action_bar_funcs.insert(range.start);
+        }
     }
 
     let (jump_alert_rva, jump_gate_rva, jump_confirm_defer_rva) =
@@ -215,6 +225,10 @@ pub(crate) fn locate_message_gates(
         upload = locate_upload_slot_builders(img, &upload_hits);
     }
 
+    let upload_id_off = upload
+        .filename_off
+        .and_then(|off| locate_upload_id_off(img, &action_bar_funcs, off));
+
     MessageGateSigs {
         jump_alert_rva,
         jump_gate_rva,
@@ -223,6 +237,10 @@ pub(crate) fn locate_message_gates(
         upload_slot_req_rva: upload.primary_rva,
         upload_slot_req_alt_rva: upload.alt_rva,
         upload_filename_off: upload.filename_off,
+        upload_id_off,
+        upload_spawn_rva: upload_id_off
+            .and_then(|off| locate_upload_spawn(img, off))
+            .map(|va| img.va_to_rva(va)),
         upload_string_from_rva: upload.string_from_rva,
         upload_value_from_str_rva: upload.value_from_str_rva,
         upload_map_insert_rva: upload.map_insert_rva,

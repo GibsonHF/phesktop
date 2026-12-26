@@ -437,6 +437,34 @@ fn interactivity_default(img: &BinaryImage<'_>, div_new_va: u64) -> Option<Vec<S
         })
 }
 
+pub(super) fn style_box_size(
+    img: &BinaryImage<'_>,
+    div_new_va: u64,
+    style_off: usize,
+) -> Option<usize> {
+    let steps = interactivity_default(img, div_new_va)?;
+    let alloc_va = alloc_call(img, &steps)?;
+    if boxed_field(img, &steps, alloc_va)?.1 != style_off as i64 {
+        return None;
+    }
+    let (arg0, arg1) = (func_decode::arg0_reg(img), func_decode::arg1_reg(img));
+    let mut sizes = steps
+        .windows(3)
+        .filter_map(|w| match [w[0].op, w[1].op, w[2].op] {
+            [StepOp::MovImm {
+                reg: a,
+                value: size,
+            }, StepOp::MovImm { reg: b, value: 8 }, StepOp::Call { target }]
+                if a == arg0 && b == arg1 && resolve_real_call(img, target) == Some(alloc_va) =>
+            {
+                usize::try_from(size).ok()
+            }
+            _ => None,
+        });
+    let size = sizes.next()?;
+    sizes.next().is_none().then_some(size)
+}
+
 /// Target of the first `__rust_alloc(size, 8)`: two constant arguments right before a call.
 fn alloc_call(img: &BinaryImage<'_>, steps: &[Step]) -> Option<u64> {
     let (arg0, arg1) = (func_decode::arg0_reg(img), func_decode::arg1_reg(img));

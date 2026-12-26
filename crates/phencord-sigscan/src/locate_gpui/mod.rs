@@ -75,6 +75,10 @@ pub struct GpuiSigs {
     pub stateful_into_any_rva: Option<u64>,
     pub div_push_any_rva: Option<u64>,
     pub interactivity_occlude_off: Option<usize>,
+    #[serde(default)]
+    pub interactivity_hover_style_off: Option<usize>,
+    #[serde(default)]
+    pub interactivity_style_size: Option<usize>,
     pub mouse_down_vec_off: Option<usize>,
     pub raw_vec_grow_rva: Option<u64>,
     pub hitbox_is_hovered_rva: Option<u64>,
@@ -350,6 +354,12 @@ pub fn locate_gpui_from_refs(
         stateful_into_any_rva: stateful_into_any_va.map(|v| img.va_to_rva(v)),
         div_push_any_rva: ar.div_push_any_va.map(|v| img.va_to_rva(v)),
         interactivity_occlude_off,
+        interactivity_hover_style_off: ui_tap.as_ref().and_then(|t| {
+            interactivity::locate_interactivity_hover_style_off(img, t.style_off)
+        }),
+        interactivity_style_size: ui_tap
+            .as_ref()
+            .and_then(|t| ui_tap::style_box_size(img, ds.div_new_va, t.style_off)),
         mouse_down_vec_off,
         raw_vec_grow_rva,
         hitbox_is_hovered_rva,
